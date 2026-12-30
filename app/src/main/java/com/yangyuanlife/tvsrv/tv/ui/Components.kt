@@ -3,7 +3,8 @@ package com.yangyuanlife.tvsrv.tv.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -28,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -75,11 +75,15 @@ fun FocusCard(
     rounded: Dp = 12.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
-    var focused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
     Box(
         modifier = modifier
-            .focusable()
-            .onFocusChanged { focused = it.isFocused }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
             .graphicsLayer {
                 scaleX = if (focused) 1.06f else 1f
                 scaleY = if (focused) 1.06f else 1f
@@ -97,8 +101,7 @@ fun FocusCard(
                 color = if (focused) Accent else BorderColor,
                 shape = RoundedCornerShape(rounded)
             )
-            .background(if (focused) SurfaceFocus else Surface)
-            .clickable { onClick() },
+            .background(if (focused) SurfaceFocus else Surface),
         contentAlignment = Alignment.Center,
         content = content
     )
@@ -111,11 +114,16 @@ fun PrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
-    var focused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
     Box(
         modifier = modifier
-            .focusable(enabled)
-            .onFocusChanged { focused = it.isFocused }
+            .clickable(
+                enabled = enabled,
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
             .graphicsLayer {
                 scaleX = if (focused) 1.05f else 1f
                 scaleY = if (focused) 1.05f else 1f
@@ -139,7 +147,6 @@ fun PrimaryButton(
                 color = Color.White,
                 shape = RoundedCornerShape(10.dp)
             )
-            .clickable(enabled = enabled) { onClick() }
             .padding(horizontal = 32.dp, vertical = 14.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -167,7 +174,8 @@ fun TvTextField(
     modifier: Modifier = Modifier,
     password: Boolean = false
 ) {
-    var focused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
     Box(
         modifier = modifier
             .graphicsLayer {
@@ -209,9 +217,8 @@ fun TvTextField(
                 unfocusedLabelColor = TextMuted
             ),
             textStyle = TextStyle(fontSize = 16.sp, color = TextMain),
-            modifier = Modifier
-                .fillMaxWidth()
-                .onFocusChanged { focused = it.isFocused }
+            interactionSource = interactionSource,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }
