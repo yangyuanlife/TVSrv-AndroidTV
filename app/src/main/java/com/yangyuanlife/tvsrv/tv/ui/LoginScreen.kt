@@ -136,7 +136,10 @@ fun LoginScreen(
             } catch (e: Exception) {
                 error = when (e) {
                     is ApiException -> e.message.orEmpty()
-                    else -> "连接失败：${e.message ?: "请检查服务器地址与网络"}"
+                    else -> {
+                        val detail = e.message ?: e.cause?.message ?: "未知错误"
+                        "无法连接 $addr：$detail（检查 TCP 8899 是否放行、是否同网段、IP 是否冲突）"
+                    }
                 }
             } finally {
                 busy = false
@@ -280,7 +283,7 @@ fun LoginScreen(
                 }
                 Spacer(Modifier.width(16.dp))
                 if (error.isNotBlank()) {
-                    Text(error, color = Color(0xFFFF6B6B), fontSize = 14.sp, maxLines = 2)
+                    Text(error, color = Color(0xFFFF6B6B), fontSize = 13.sp, maxLines = 3)
                 }
             }
         }
