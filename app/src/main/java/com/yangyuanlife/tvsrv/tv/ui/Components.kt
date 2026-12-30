@@ -1,5 +1,15 @@
 package com.yangyuanlife.tvsrv.tv.ui
 
+// TV 焦点高亮规范（所有新页面/新功能必须遵守）：
+// 1. 可交互元素一律复用本文件的 FocusCard / PrimaryButton / TvActionButton / TvTextField，
+//    不要在页面里自行拼装 Modifier.clickable / Button / OutlinedTextField。
+// 2. 焦点状态必须由单一 MutableInteractionSource + collectIsFocusedAsState() 驱动，
+//    配合 Modifier.clickable(interactionSource = ..., indication = null)。
+// 3. 严禁把 .focusable().onFocusChanged{} 与未传 interactionSource 的 .clickable{} 叠加：
+//    clickable 会创建独立焦点节点，onFocusChanged 监听不到，遥控器移动将完全没有高亮。
+// 4. 焦点反馈必须「移动即高亮」：橙色粗边框 + SurfaceFocus 提亮 + 橙色发光阴影 + 放大；
+//    不要等到点击/激活态才变化。
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
