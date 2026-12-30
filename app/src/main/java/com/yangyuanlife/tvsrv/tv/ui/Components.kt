@@ -1,0 +1,163 @@
+package com.yangyuanlife.tvsrv.tv.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+val Bg = Color(0xFF0B0D12)
+val Surface = Color(0xFF161B26)
+val SurfaceHi = Color(0xFF222A3A)
+val Accent = Color(0xFFFF7A3D)
+val AccentEnd = Color(0xFFE8453C)
+val TextMain = Color(0xFFF5F6FA)
+val TextMuted = Color(0xFF9AA3B5)
+val BorderColor = Color(0xFF2C3546)
+val OkColor = Color(0xFF52C41A)
+
+private val TvColors = darkColorScheme(
+    primary = Accent,
+    background = Bg,
+    surface = Surface,
+    onBackground = TextMain,
+    onSurface = TextMain,
+    onPrimary = Color.White,
+    error = Color(0xFFFF6B6B)
+)
+
+@Composable
+fun TvTheme(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = TvColors, content = content)
+}
+
+@Composable
+fun FocusCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    rounded: Dp = 12.dp,
+    content: @Composable BoxScope.() -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier = modifier
+            .focusable()
+            .onFocusChanged { focused = it.isFocused }
+            .graphicsLayer {
+                scaleX = if (focused) 1.045f else 1f
+                scaleY = if (focused) 1.045f else 1f
+            }
+            .shadow(if (focused) 14.dp else 0.dp, shape = RoundedCornerShape(rounded), clip = false)
+            .clip(RoundedCornerShape(rounded))
+            .border(
+                width = if (focused) 3.dp else 1.dp,
+                color = if (focused) Accent else BorderColor,
+                shape = RoundedCornerShape(rounded)
+            )
+            .background(if (focused) SurfaceHi else Surface)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center,
+        content = content
+    )
+}
+
+@Composable
+fun PrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier = modifier
+            .focusable(enabled)
+            .onFocusChanged { focused = it.isFocused }
+            .graphicsLayer {
+                scaleX = if (focused) 1.03f else 1f
+                scaleY = if (focused) 1.03f else 1f
+            }
+            .shadow(if (focused) 16.dp else 6.dp, shape = RoundedCornerShape(10.dp), clip = false)
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                if (!enabled) BorderColor
+                else Brush.horizontalGradient(listOf(Accent, AccentEnd))
+            )
+            .border(
+                width = if (focused) 3.dp else 0.dp,
+                color = Color.White,
+                shape = RoundedCornerShape(10.dp)
+            )
+            .clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 32.dp, vertical = 14.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        color = TextMain,
+        fontSize = 22.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = modifier.padding(bottom = 12.dp)
+    )
+}
+
+@Composable
+fun LoadingBox(text: String = "正在加载…") {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.fillMaxWidth().padding(32.dp)
+    ) {
+        CircularProgressIndicator(color = Accent, modifier = Modifier.size(36.dp))
+        Spacer(Modifier.height(12.dp))
+        Text(text, color = TextMuted, fontSize = 14.sp)
+    }
+}
+
+@Composable
+fun MessageText(text: String, color: Color = TextMuted, size: Int = 14) {
+    Text(
+        text = text,
+        color = color,
+        fontSize = size.sp,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Start
+    )
+}

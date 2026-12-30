@@ -1,0 +1,220 @@
+package com.yangyuanlife.tvsrv.tv.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.yangyuanlife.tvsrv.tv.Episode
+import com.yangyuanlife.tvsrv.tv.Progress
+import com.yangyuanlife.tvsrv.tv.Series
+
+@Composable
+fun DetailScreen(
+    series: Series,
+    history: List<Progress>,
+    onBack: () -> Unit,
+    onPlay: (Series, Episode, Double) -> Unit
+) {
+    val progressMap = history.associateBy { it.seriesId + "|" + it.episodeLabel }
+    val firstResume = history
+        .filter { it.seriesId == series.id && it.duration > 0 && it.position > 5 && it.position < it.duration * 0.98 }
+        .maxByOrNull { it.updatedAt }
+    val mainEpisode = series.episodes.firstOrNull { it.label == firstResume?.episodeLabel }
+        ?: series.episodes.firstOrNull()
+
+    Column(modifier = Modifier.fillMaxSize().background(Bg)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Surface)
+                .padding(horizontal = 44.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FocusCard(onClick = onBack, modifier = Modifier.width(140.dp).height(46.dp), rounded = 8.dp) {
+                Text("← 返回", color = Accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.width(20.dp))
+            Text(series.name, color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 44.dp, vertical = 22.dp)
+        ) {
+            Row(verticalAlignment = Alignment.Top) {
+                Box(
+                    modifier = Modifier
+                        .width(196.dp)
+                        .height(268.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(SurfaceHi),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (series.picUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(LocalContext.current)
+                                .data(series.picUrl)
+                                .crossfade(true)
+                                .build(),
+                            contentDescription = series.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Text("🎬", fontSize = 54.sp, color = TextMuted)
+                    }
+                }
+                Spacer(Modifier.width(28.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        series.name,
+                        color = TextMain,
+                        fontSize = 32.sp,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    val tags = listOfNotNull(
+                        series.year.ifBlank { null },
+                        series.genre.ifBlank { null },
+                        "${series.episodeCount} 集",
+                        series.categoryName.ifBlank { null }
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        tags.forEach { tag ->
+                            Text(
+                                tag,
+                                color = TextMuted,
+                                fontSize = 13.sp,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Surface)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "剧情简介",
+                        color = Accent,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        series.plot.ifBlank { "暂无剧情简介，可在 TVSrv 网页端编辑或生成 tvshow.nfo。" },
+                        color = TextMuted,
+                        fontSize = 15.sp,
+                        lineHeight = 23.sp,
+                        maxLines = 5,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    if (mainEpisode != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            PrimaryButton(
+                                text = if (firstResume != null) "▶ 继续观看 ${firstResume.episodeLabel}" else "▶ 立即观看",
+                                onClick = {
+                                    onPlay(series, mainEpisode, firstResume?.position ?: 0.0)
+                                }
+                            )
+                            if (firstResume != null) {
+                                Spacer(Modifier.width(16.dp))
+                                Text(
+                                    "上次看到 ${formatTime(firstResume.position.toLong())}",
+                                    color = TextMuted, fontSize = 14.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(28.dp))
+            SectionTitle("选集")
+        }
+
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(128.dp),
+            contentPadding = PaddingValues(horizontal = 44.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            itemsIndexed(series.episodes, key = { _, ep -> ep.label + ep.url }) { _, ep ->
+                val rec = progressMap[series.id + "|" + ep.label]
+                val pct = if (rec != null && rec.duration > 0)
+                    (rec.position / rec.duration).coerceIn(0.0, 1.0).toFloat()
+                else 0f
+                val finished = pct >= 0.98f
+                FocusCard(
+                    onClick = { onPlay(series, ep, if (finished) 0.0 else rec?.position ?: 0.0) },
+                    modifier = Modifier.height(62.dp),
+                    rounded = 8.dp
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            ep.label,
+                            color = if (finished) OkColor else TextMain,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (pct > 0f) {
+                            Spacer(Modifier.height(5.dp))
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(3.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(BorderColor)
+                            ) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth(if (finished) 1f else pct)
+                                        .height(3.dp)
+                                        .background(if (finished) OkColor else Accent)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

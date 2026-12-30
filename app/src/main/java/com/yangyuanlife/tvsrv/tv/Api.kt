@@ -1,0 +1,194 @@
+package com.yangyuanlife.tvsrv.tv
+
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+data class Category(
+    val id: String,
+    val name: String,
+    val seriesCount: Int,
+    val episodeCount: Int
+)
+
+data class Episode(
+    val label: String,
+    val fileName: String,
+    val url: String,
+    val isRange: Boolean
+)
+
+data class Series(
+    val id: String,
+    val name: String,
+    val folderName: String,
+    val plot: String,
+    val year: String,
+    val genre: String,
+    val categoryId: String,
+    val categoryName: String,
+    val picUrl: String,
+    val remarks: String,
+    val episodeCount: Int,
+    val episodes: List<Episode>
+)
+
+data class Progress(
+    val categoryId: String,
+    val seriesId: String,
+    val seriesName: String,
+    val episodeLabel: String,
+    val position: Double,
+    val duration: Double,
+    val updatedAt: String = ""
+)
+
+data class LoginResult(
+    val token: String,
+    val username: String,
+    val isAdmin: Boolean
+)
+
+class ApiException(message: String) : Exception(message)
+
+class TvApi(private val baseUrl: String, private val token: String = "") {
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .build()
+    private val jsonType = "application/json; charset=utf-8".toMediaType()
+
+    private fun endpoint(path: String): String = baseUrl.trimEnd('/') + path
+
+    fun ping(): Boolean {
+        val req = Request.Builder().url(endpoint("/api/ping")).get().build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw ApiException("服务不可达：${resp.code}")
+            val obj = JSONObject(resp.body?.string().orEmpty())
+            return obj.optBoolean("ok") && obj.optString("name") == "TVSrv"
+        }
+    }
+
+    fun login(username: String, password: String): LoginResult {
+        val body = JSONObject()
+            .put("username", username)
+            .put("password", password)
+        val obj = request("/api/auth/login", "POST", body)
+        return LoginResult(
+            token = obj.getString("token"),
+            username = obj.optString("username", username),
+            isAdmin = obj.optBoolean("isAdmin")
+        )
+    }
+
+    fun me(): Boolean {
+        val obj = request("/api/auth/me")
+        return obj.optString("username").isNotBlank()
+    }
+
+    fun categories(): List<Category> {
+        val arr = requestArray("/api/categories")
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            Category(
+                id = o.optString("id"),
+                name = o.optString("name"),
+                seriesCount = o.optInt("seriesCount"),
+                episodeCount = o.optInt("episodeCount")
+            )
+        }
+    }
+
+    fun library(categoryId: String? = null): List<Series> {
+        val path = if (categoryId.isNullOrBlank()) "/api/library" else "/api/library?category=$categoryId"
+        val arr = requestArray(path)
+        return (0 until arr.length()).map { i -> parseSeries(arr.getJSONObject(i)) }
+    }
+
+    fun history(): List<Progress> {
+        val arr = requestArray("/api/history")
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            Progress(
+                categoryId = o.optString("categoryId"),
+                seriesId = o.optString("seriesId"),
+                seriesName = o.optString("seriesName"),
+                episodeLabel = o.optString("episodeLabel"),
+                position = o.optDouble("position", 0.0),
+                duration = o.optDouble("duration", 0.0),
+                updatedAt = o.optString("updatedAt")
+            )
+        }
+    }
+
+    fun saveProgress(rec: Progress) {
+        val body = JSONObject()
+            .put("categoryId", rec.categoryId)
+            .put("seriesId", rec.seriesId)
+            .put("seriesName", rec.seriesName)
+            .put("episodeLabel", rec.episodeLabel)
+            .put("position", rec.position)
+            .put("duration", rec.duration)
+        request("/api/history", "POST", body)
+    }
+
+    private fun request(path: String, method: String = "GET", body: JSONObject? = null): JSONObject {
+        val text = rawRequest(path, method, body)
+        return JSONObject(text)
+    }
+
+    private fun requestArray(path: String, method: String = "GET", body: JSONObject? = null): JSONArray {
+        val text = rawRequest(path, method, body)
+        return JSONArray(text)
+    }
+
+    private fun rawRequest(path: String, method: String, body: JSONObject?): String {
+        val builder = Request.Builder().url(endpoint(path))
+        if (token.isNotBlank()) builder.header("Authorization", "Bearer $token")
+        val payload = body?.toString()?.toRequestBody(jsonType)
+        builder.method(method, payload)
+        client.newCall(builder.build()).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                val msg = try {
+                    JSONObject(text).optString("error")
+                } catch (_: Exception) {
+                    ""
+                }
+                throw ApiException(msg.ifBlank { "请求失败（${resp.code}）" })
+            }
+            return text
+        }
+    }
+
+    private fun parseSeries(o: JSONObject): Series {
+        val eps = o.optJSONArray("episodes") ?: JSONArray()
+        val list = (0 until eps.length()).map { i ->
+            val e = eps.getJSONObject(i)
+            Episode(
+                label = e.optString("label"),
+                fileName = e.optString("fileName"),
+                url = e.optString("url"),
+                isRange = e.optBoolean("isRange")
+            )
+        }
+        return Series(
+            id = o.optString("id"),
+            name = o.optString("name"),
+            folderName = o.optString("folderName"),
+            plot = o.optString("plot"),
+            year = o.optString("year"),
+            genre = o.optString("genre"),
+            categoryId = o.optString("categoryId"),
+            categoryName = o.optString("categoryName"),
+            picUrl = o.optString("picUrl"),
+            remarks = o.optString("remarks"),
+            episodeCount = o.optInt("episodeCount"),
+            episodes = list
+        )
+    }
+}
