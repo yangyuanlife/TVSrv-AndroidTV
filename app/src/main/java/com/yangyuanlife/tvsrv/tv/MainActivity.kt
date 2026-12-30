@@ -19,7 +19,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.yangyuanlife.tvsrv.tv.ui.DetailScreen
 import com.yangyuanlife.tvsrv.tv.ui.HomeScreen
 import com.yangyuanlife.tvsrv.tv.ui.LoginScreen
-import com.yangyuanlife.tvsrv.tv.ui.LoadingBox
 import com.yangyuanlife.tvsrv.tv.ui.TvTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -41,21 +40,9 @@ private fun App(prefs: Prefs) {
     val ctx = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var account by remember { mutableStateOf<SavedAccount?>(null) }
-    var checked by remember { mutableStateOf(false) }
     var selectedSeries by remember { mutableStateOf<Series?>(null) }
     var history by remember { mutableStateOf<List<Progress>>(emptyList()) }
     var refreshKey by remember { mutableStateOf(0) }
-
-    LaunchedEffect(Unit) {
-        val saved = prefs.activeAccount()
-        if (saved != null) {
-            val ok = withContext(Dispatchers.IO) {
-                try { TvApi(saved.server, saved.token).me() } catch (_: Exception) { false }
-            }
-            if (ok) account = saved else prefs.setActive(null)
-        }
-        checked = true
-    }
 
     DisposableEffect(lifecycleOwner, account) {
         val observer = LifecycleEventObserver { _, event ->
@@ -76,9 +63,7 @@ private fun App(prefs: Prefs) {
     }
 
     val current = account
-    if (!checked) {
-        LoadingBox("正在启动 TVSrv…")
-    } else if (current == null) {
+    if (current == null) {
         LoginScreen(prefs = prefs, onLogin = { acc ->
             account = acc
             selectedSeries = null
@@ -113,7 +98,6 @@ private fun App(prefs: Prefs) {
                 refreshKey = refreshKey,
                 onOpenSeries = { selectedSeries = it },
                 onSwitchAccount = {
-                    prefs.setActive(null)
                     account = null
                     selectedSeries = null
                 }

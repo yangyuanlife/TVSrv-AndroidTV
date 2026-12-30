@@ -13,14 +13,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,11 +38,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yangyuanlife.tvsrv.tv.ApiException
 import com.yangyuanlife.tvsrv.tv.DiscoveredServer
+import com.yangyuanlife.tvsrv.tv.LoginResult
 import com.yangyuanlife.tvsrv.tv.Prefs
 import com.yangyuanlife.tvsrv.tv.SavedAccount
 import com.yangyuanlife.tvsrv.tv.ServerDiscovery
@@ -60,9 +59,14 @@ fun LoginScreen(
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var server by remember { mutableStateOf(prefs.lastServer()) }
-    var username by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    val initialSaved = remember {
+        val srv = prefs.lastServer()
+        prefs.accounts().firstOrNull { it.server.equals(srv, true) && it.password.isNotEmpty() }
+    }
+    var server by remember { mutableStateOf(initialSaved?.server ?: prefs.lastServer()) }
+    var username by remember { mutableStateOf(initialSaved?.username ?: "") }
+    var password by remember { mutableStateOf(initialSaved?.password ?: "") }
+    var rememberPassword by remember { mutableStateOf(initialSaved != null) }
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var discovered by remember { mutableStateOf<List<DiscoveredServer>>(emptyList()) }
@@ -79,7 +83,7 @@ fun LoginScreen(
             val list = withContext(Dispatchers.IO) { ServerDiscovery.discover(ctx) }
             discovered = list
             if (list.isNotEmpty()) {
-                server = list.first().address
+                if (server.isBlank()) server = list.first().address
                 scanHint = "发现 ${list.size} 个服务端，点选后输入账号密码即可登录"
             } else {
                 scanHint = "未自动发现服务端，请确认 TVSrv 已启动且在同一局域网，或手动填写地址"
@@ -95,24 +99,46 @@ fun LoginScreen(
         busy = true
         error = ""
         scope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                try {
-                    TvApi(account.server, account.token).me()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    false
+            try {
+                val (ok, res) = withContext(Dispatchers.IO) {
+                    val api = TvApi(account.server, account.token)
+                    if (account.password.isNotBlank()) {
+                        val r = api.login(account.username, account.password)
+                        true to r
+                    } else {
+                        val valid = try {
+                            api.me()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            false
+                        }
+                        valid to LoginResult(account.token, account.username, account.isAdmin)
+                    }
                 }
-            }
-            busy = false
-            if (ok) {
-                prefs.setActive(account)
-                onLogin(account)
-            } else {
-                error = "「${account.username}」的登录已过期，请在下方重新输入密码"
-                server = account.server
-                username = account.username
-                password = ""
+                if (ok) {
+                    val acc = SavedAccount(
+                        account.server, res.username, res.token, res.isAdmin, account.password
+                    )
+                    prefs.rememberServer(account.server)
+                    prefs.saveAccount(acc)
+                    onLogin(acc)
+                } else {
+                    error = "「${account.username}」的登录已过期，请在下方重新输入密码"
+                    server = account.server
+                    username = account.username
+                    password = ""
+                    rememberPassword = false
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = when (e) {
+                    is ApiException -> e.message.orEmpty()
+                    else -> "无法连接 ${account.server}：${e.message ?: "未知错误"}"
+                }
+            } finally {
+                busy = false
             }
         }
     }
@@ -139,10 +165,12 @@ fun LoginScreen(
                     if (!probe.ping()) throw ApiException("不是 TVSrv 服务")
                     probe.login(username.trim(), password)
                 }
-                val account = SavedAccount(addr, result.username, result.token, result.isAdmin)
+                val account = SavedAccount(
+                    addr, result.username, result.token, result.isAdmin,
+                    if (rememberPassword) password else ""
+                )
                 prefs.rememberServer(addr)
                 prefs.saveAccount(account)
-                prefs.setActive(account)
                 onLogin(account)
             } catch (e: CancellationException) {
                 throw e
@@ -186,7 +214,7 @@ fun LoginScreen(
                     items(list, key = { accountVersion.toString() + it.server + it.username }) { acc ->
                         FocusCard(
                             onClick = { tryQuickLogin(acc) },
-                            modifier = Modifier.width(220.dp).height(86.dp)
+                            modifier = Modifier.width(220.dp).height(94.dp)
                         ) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
@@ -202,20 +230,27 @@ fun LoginScreen(
                                     acc.server.substringAfter("://").take(32),
                                     color = TextMuted, fontSize = 11.sp, maxLines = 1
                                 )
+                                if (acc.password.isNotBlank()) {
+                                    Text("已保存密码", color = OkColor, fontSize = 11.sp)
+                                }
                             }
                         }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
                 Row {
-                    OutlinedButton(onClick = {
-                        prefs.accounts().forEach { prefs.removeAccount(it.server, it.username) }
-                        accounts.clear()
-                        accountVersion += 1
-                    }) {
-                        Text("清除已保存账号", color = TextMuted)
-                    }
-                    Spacer(Modifier.width(12.dp))
+                    TvActionButton(
+                        text = "清除已保存账号",
+                        onClick = {
+                            prefs.accounts().forEach { prefs.removeAccount(it.server, it.username) }
+                            accounts.clear()
+                            accountVersion += 1
+                            rememberPassword = false
+                            password = ""
+                        },
+                        modifier = Modifier.width(200.dp),
+                        textColor = TextMuted
+                    )
                 }
                 Spacer(Modifier.height(20.dp))
             }
@@ -224,9 +259,11 @@ fun LoginScreen(
         Text("自动发现服务端", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = { scanServers() }, enabled = !scanning) {
-                Text(if (scanning) "扫描中…" else "重新扫描", color = Accent)
-            }
+            TvActionButton(
+                text = if (scanning) "扫描中…" else "重新扫描",
+                onClick = { scanServers() },
+                modifier = Modifier.width(150.dp)
+            )
             Spacer(Modifier.width(16.dp))
             Text(scanHint, color = TextMuted, fontSize = 13.sp, maxLines = 2)
         }
@@ -264,31 +301,30 @@ fun LoginScreen(
         Text("登录到服务器", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(12.dp))
         Column(modifier = Modifier.fillMaxWidth(0.52f)) {
-            OutlinedTextField(
+            TvTextField(
                 value = server,
                 onValueChange = { server = it },
-                label = { Text("服务器地址（自动发现，或手动输入 http://地址:8899）") },
-                singleLine = true,
+                label = "服务器地址（自动发现，或手动输入 http://地址:8899）",
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
+                TvTextField(
                     value = username,
                     onValueChange = { username = it },
-                    label = { Text("用户名") },
-                    singleLine = true,
+                    label = "用户名",
                     modifier = Modifier.weight(1f)
                 )
-                OutlinedTextField(
+                TvTextField(
                     value = password,
                     onValueChange = { password = it },
-                    label = { Text("密码") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
+                    label = "密码",
+                    password = true,
                     modifier = Modifier.weight(1f)
                 )
             }
+            Spacer(Modifier.height(14.dp))
+            RememberPasswordRow(checked = rememberPassword, onToggle = { rememberPassword = !rememberPassword })
             Spacer(Modifier.height(18.dp))
             val canLogin = server.isNotBlank() && username.isNotBlank() && password.isNotBlank() && !busy
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -315,6 +351,34 @@ fun LoginScreen(
 }
 
 @Composable
+private fun RememberPasswordRow(checked: Boolean, onToggle: () -> Unit) {
+    FocusCard(onClick = onToggle, modifier = Modifier.width(320.dp).height(72.dp), rounded = 10.dp) {
+        Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .border(2.dp, if (checked) Accent else BorderColor, RoundedCornerShape(6.dp))
+                    .background(if (checked) Accent else Color.Transparent),
+                contentAlignment = Alignment.Center
+            ) {
+                if (checked) {
+                    Text("✓", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text("保存密码", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("默认不保存 · 仅存于本机", color = TextMuted, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
 private fun LoginButton(ready: Boolean, busy: Boolean, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val active = ready && !busy
@@ -326,7 +390,13 @@ private fun LoginButton(ready: Boolean, busy: Boolean, onClick: () -> Unit) {
                 scaleX = if (focused) 1.06f else 1f
                 scaleY = if (focused) 1.06f else 1f
             }
-            .shadow(if (focused) 20.dp else 8.dp, shape = RoundedCornerShape(12.dp), clip = false)
+            .shadow(
+                if (focused) 22.dp else 8.dp,
+                shape = RoundedCornerShape(12.dp),
+                ambientColor = Accent,
+                spotColor = Accent,
+                clip = false
+            )
             .clip(RoundedCornerShape(12.dp))
             .background(
                 Brush.horizontalGradient(

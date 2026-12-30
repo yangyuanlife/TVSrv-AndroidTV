@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -30,7 +32,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -40,6 +45,7 @@ import androidx.compose.ui.unit.sp
 val Bg = Color(0xFF0B0D12)
 val Surface = Color(0xFF161B26)
 val SurfaceHi = Color(0xFF222A3A)
+val SurfaceFocus = Color(0xFF2E3B54)
 val Accent = Color(0xFFFF7A3D)
 val AccentEnd = Color(0xFFE8453C)
 val TextMain = Color(0xFFF5F6FA)
@@ -75,17 +81,23 @@ fun FocusCard(
             .focusable()
             .onFocusChanged { focused = it.isFocused }
             .graphicsLayer {
-                scaleX = if (focused) 1.045f else 1f
-                scaleY = if (focused) 1.045f else 1f
+                scaleX = if (focused) 1.06f else 1f
+                scaleY = if (focused) 1.06f else 1f
             }
-            .shadow(if (focused) 14.dp else 0.dp, shape = RoundedCornerShape(rounded), clip = false)
+            .shadow(
+                if (focused) 22.dp else 0.dp,
+                shape = RoundedCornerShape(rounded),
+                ambientColor = Accent,
+                spotColor = Accent,
+                clip = false
+            )
             .clip(RoundedCornerShape(rounded))
             .border(
-                width = if (focused) 3.dp else 1.dp,
+                width = if (focused) 4.dp else 1.dp,
                 color = if (focused) Accent else BorderColor,
                 shape = RoundedCornerShape(rounded)
             )
-            .background(if (focused) SurfaceHi else Surface)
+            .background(if (focused) SurfaceFocus else Surface)
             .clickable { onClick() },
         contentAlignment = Alignment.Center,
         content = content
@@ -105,10 +117,16 @@ fun PrimaryButton(
             .focusable(enabled)
             .onFocusChanged { focused = it.isFocused }
             .graphicsLayer {
-                scaleX = if (focused) 1.03f else 1f
-                scaleY = if (focused) 1.03f else 1f
+                scaleX = if (focused) 1.05f else 1f
+                scaleY = if (focused) 1.05f else 1f
             }
-            .shadow(if (focused) 16.dp else 6.dp, shape = RoundedCornerShape(10.dp), clip = false)
+            .shadow(
+                if (focused) 22.dp else 8.dp,
+                shape = RoundedCornerShape(10.dp),
+                ambientColor = Accent,
+                spotColor = Accent,
+                clip = false
+            )
             .clip(RoundedCornerShape(10.dp))
             .background(
                 Brush.horizontalGradient(
@@ -126,6 +144,75 @@ fun PrimaryButton(
         contentAlignment = Alignment.Center
     ) {
         Text(text, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+fun TvActionButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    textColor: Color = Accent
+) {
+    FocusCard(onClick = onClick, modifier = modifier.height(46.dp), rounded = 8.dp) {
+        Text(text, color = textColor, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+fun TvTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    password: Boolean = false
+) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = if (focused) 1.02f else 1f
+                scaleY = if (focused) 1.02f else 1f
+            }
+            .shadow(
+                if (focused) 18.dp else 0.dp,
+                shape = RoundedCornerShape(10.dp),
+                ambientColor = Accent,
+                spotColor = Accent,
+                clip = false
+            )
+            .clip(RoundedCornerShape(10.dp))
+            .border(
+                width = if (focused) 3.dp else 1.dp,
+                color = if (focused) Accent else BorderColor,
+                shape = RoundedCornerShape(10.dp)
+            )
+            .background(if (focused) SurfaceFocus else Surface)
+    ) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = { Text(label, fontSize = 13.sp) },
+            singleLine = true,
+            visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Color.Transparent,
+                unfocusedBorderColor = Color.Transparent,
+                disabledBorderColor = Color.Transparent,
+                errorBorderColor = Color.Transparent,
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
+                focusedTextColor = TextMain,
+                unfocusedTextColor = TextMain,
+                cursorColor = Accent,
+                focusedLabelColor = Accent,
+                unfocusedLabelColor = TextMuted
+            ),
+            textStyle = TextStyle(fontSize = 16.sp, color = TextMain),
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { focused = it.isFocused }
+        )
     }
 }
 
