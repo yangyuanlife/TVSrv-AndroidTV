@@ -111,8 +111,10 @@ fun PrimaryButton(
             .shadow(if (focused) 16.dp else 6.dp, shape = RoundedCornerShape(10.dp), clip = false)
             .clip(RoundedCornerShape(10.dp))
             .background(
-                if (!enabled) BorderColor
-                else Brush.horizontalGradient(listOf(Accent, AccentEnd))
+                Brush.horizontalGradient(
+                    if (!enabled) listOf(BorderColor, BorderColor)
+                    else listOf(Accent, AccentEnd)
+                )
             )
             .border(
                 width = if (focused) 3.dp else 0.dp,

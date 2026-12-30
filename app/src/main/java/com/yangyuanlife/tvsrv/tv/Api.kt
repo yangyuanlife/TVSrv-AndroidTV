@@ -42,8 +42,8 @@ data class Progress(
     val seriesId: String,
     val seriesName: String,
     val episodeLabel: String,
-    val position: Double,
-    val duration: Double,
+    val position: Double = 0.0,
+    val duration: Double = 0.0,
     val updatedAt: String = ""
 )
 
