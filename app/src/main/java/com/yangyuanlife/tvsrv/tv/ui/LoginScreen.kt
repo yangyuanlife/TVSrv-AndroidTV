@@ -29,12 +29,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yangyuanlife.tvsrv.tv.ApiException
+import com.yangyuanlife.tvsrv.tv.DiscoveredServer
 import com.yangyuanlife.tvsrv.tv.Prefs
 import com.yangyuanlife.tvsrv.tv.SavedAccount
+import com.yangyuanlife.tvsrv.tv.ServerDiscovery
 import com.yangyuanlife.tvsrv.tv.TvApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -45,14 +48,37 @@ fun LoginScreen(
     prefs: Prefs,
     onLogin: (SavedAccount) -> Unit
 ) {
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var server by remember { mutableStateOf(prefs.lastServer()) }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var discovered by remember { mutableStateOf<List<DiscoveredServer>>(emptyList()) }
+    var scanning by remember { mutableStateOf(false) }
+    var scanHint by remember { mutableStateOf("正在扫描同一局域网的服务端…") }
     val accounts = remember { prefs.accounts().toMutableList() }
     var accountVersion by remember { mutableStateOf(0) }
+
+    fun scanServers() {
+        if (scanning) return
+        scanning = true
+        scanHint = "正在扫描同一局域网的服务端…"
+        scope.launch {
+            val list = withContext(Dispatchers.IO) { ServerDiscovery.discover(ctx) }
+            discovered = list
+            if (list.isNotEmpty()) {
+                server = list.first().address
+                scanHint = "发现 ${list.size} 个服务端，点选后输入账号密码即可登录"
+            } else {
+                scanHint = "未自动发现服务端，请确认 TVSrv 已启动且在同一局域网，或手动填写地址"
+            }
+            scanning = false
+        }
+    }
+
+    LaunchedEffect(Unit) { scanServers() }
 
     fun tryQuickLogin(account: SavedAccount) {
         if (busy) return
@@ -178,13 +204,53 @@ fun LoginScreen(
             }
         }
 
+        Text("自动发现服务端", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = { scanServers() }, enabled = !scanning) {
+                Text(if (scanning) "扫描中…" else "重新扫描", color = Accent)
+            }
+            Spacer(Modifier.width(16.dp))
+            Text(scanHint, color = TextMuted, fontSize = 13.sp, maxLines = 2)
+        }
+        if (discovered.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                items(discovered, key = { it.address }) { srv ->
+                    FocusCard(
+                        onClick = {
+                            server = srv.address
+                            error = ""
+                        },
+                        modifier = Modifier.width(260.dp).height(86.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            horizontalAlignment = Alignment.Start
+                        ) {
+                            Text(
+                                if (server == srv.address) "● ${srv.name}" else srv.name,
+                                color = if (server == srv.address) Accent else TextMain,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(srv.address, color = TextMuted, fontSize = 12.sp, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(22.dp))
+
         Text("登录到服务器", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(12.dp))
         Column(modifier = Modifier.fillMaxWidth(0.52f)) {
             OutlinedTextField(
                 value = server,
                 onValueChange = { server = it },
-                label = { Text("服务器地址（如 http://服务器地址:8899）") },
+                label = { Text("服务器地址（自动发现，或手动输入 http://地址:8899）") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
