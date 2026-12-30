@@ -26,7 +26,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,8 +44,8 @@ import com.yangyuanlife.tvsrv.tv.Progress
 import com.yangyuanlife.tvsrv.tv.SavedAccount
 import com.yangyuanlife.tvsrv.tv.Series
 import com.yangyuanlife.tvsrv.tv.TvApi
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -57,7 +56,6 @@ fun HomeScreen(
     onSwitchAccount: () -> Unit
 ) {
     val api = remember(account) { TvApi(account.server, account.token) }
-    val scope = rememberCoroutineScope()
     var categories by remember { mutableStateOf<List<Category>>(emptyList()) }
     var allSeries by remember { mutableStateOf<List<Series>>(emptyList()) }
     var history by remember { mutableStateOf<List<Progress>>(emptyList()) }
@@ -76,9 +74,12 @@ fun HomeScreen(
             categories = c
             allSeries = s
             history = h
+            loading = false
+        } catch (e: CancellationException) {
+            // 账号切换或刷新导致协程被取消，不是加载失败，交给 Compose 重新调度
+            throw e
         } catch (e: Exception) {
             error = e.message ?: "加载失败"
-        } finally {
             loading = false
         }
     }

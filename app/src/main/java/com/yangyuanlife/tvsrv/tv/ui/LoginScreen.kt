@@ -1,6 +1,9 @@
 package com.yangyuanlife.tvsrv.tv.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,8 +16,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -27,8 +30,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -40,6 +47,7 @@ import com.yangyuanlife.tvsrv.tv.Prefs
 import com.yangyuanlife.tvsrv.tv.SavedAccount
 import com.yangyuanlife.tvsrv.tv.ServerDiscovery
 import com.yangyuanlife.tvsrv.tv.TvApi
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -89,6 +97,8 @@ fun LoginScreen(
             val ok = withContext(Dispatchers.IO) {
                 try {
                     TvApi(account.server, account.token).me()
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Exception) {
                     false
                 }
@@ -133,6 +143,8 @@ fun LoginScreen(
                 prefs.saveAccount(account)
                 prefs.setActive(account)
                 onLogin(account)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 error = when (e) {
                     is ApiException -> e.message.orEmpty()
@@ -277,15 +289,67 @@ fun LoginScreen(
                 )
             }
             Spacer(Modifier.height(18.dp))
+            val canLogin = server.isNotBlank() && username.isNotBlank() && password.isNotBlank() && !busy
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { doLogin() }, enabled = !busy) {
-                    Text(if (busy) "正在连接…" else "登录", fontSize = 17.sp)
-                }
-                Spacer(Modifier.width(16.dp))
-                if (error.isNotBlank()) {
-                    Text(error, color = Color(0xFFFF6B6B), fontSize = 13.sp, maxLines = 3)
+                LoginButton(ready = canLogin, busy = busy, onClick = { doLogin() })
+                Spacer(Modifier.width(18.dp))
+                Column {
+                    Text(
+                        when {
+                            busy -> "正在连接服务器…"
+                            canLogin -> "已就绪 · 按确认键登录"
+                            else -> "填写地址、账号和密码后即可登录"
+                        },
+                        color = if (canLogin) OkColor else TextMuted,
+                        fontSize = 13.sp
+                    )
+                    if (error.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(error, color = Color(0xFFFF6B6B), fontSize = 13.sp, maxLines = 3)
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LoginButton(ready: Boolean, busy: Boolean, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val active = ready && !busy
+    Box(
+        modifier = Modifier
+            .focusable()
+            .onFocusChanged { focused = it.isFocused }
+            .graphicsLayer {
+                scaleX = if (focused) 1.06f else 1f
+                scaleY = if (focused) 1.06f else 1f
+            }
+            .shadow(if (focused) 20.dp else 8.dp, shape = RoundedCornerShape(12.dp), clip = false)
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                Brush.horizontalGradient(
+                    if (active) listOf(Accent, AccentEnd) else listOf(Surface, SurfaceHi)
+                )
+            )
+            .border(
+                width = if (focused) 3.dp else 1.dp,
+                color = when {
+                    focused -> Color.White
+                    active -> Accent
+                    else -> BorderColor
+                },
+                shape = RoundedCornerShape(12.dp)
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 40.dp, vertical = 16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = if (busy) "正在连接…" else if (active) "▶ 登录" else "登录",
+            color = if (active) Color.White else TextMuted,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold
+        )
     }
 }
