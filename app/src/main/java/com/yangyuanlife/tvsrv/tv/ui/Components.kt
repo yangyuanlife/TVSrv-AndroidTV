@@ -319,3 +319,70 @@ fun ExitConfirmDialog(onConfirm: () -> Unit, onCancel: () -> Unit) {
         }
     }
 }
+
+/** 物理删除确认：默认焦点在「取消」，防止遥控器误按；确认后删除服务端磁盘文件，不可恢复。 */
+@Composable
+fun DeleteConfirmDialog(
+    title: String,
+    target: String,
+    detail: String,
+    busy: Boolean = false,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit
+) {
+    val cancelFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { cancelFocus.requestFocus() }
+    Box(
+        modifier = Modifier.fillMaxSize().background(Color(0xDD0B0D12)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .width(620.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Surface)
+                .padding(32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(title, color = Color(0xFFFF6B6B), fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(12.dp))
+            Text(
+                target,
+                color = TextMain,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(detail, color = TextMuted, fontSize = 15.sp)
+            Spacer(Modifier.height(10.dp))
+            Text("将永久删除服务端磁盘上的物理文件，无法恢复！", color = Color(0xFFFF9B9B), fontSize = 15.sp)
+            Spacer(Modifier.height(24.dp))
+            Row {
+                FocusCard(
+                    onClick = onConfirm,
+                    modifier = Modifier.width(160.dp).height(50.dp),
+                    rounded = 8.dp
+                ) {
+                    Text(
+                        if (busy) "删除中…" else "永久删除",
+                        color = Color(0xFFFF6B6B),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(Modifier.width(18.dp))
+                FocusCard(
+                    onClick = onCancel,
+                    modifier = Modifier
+                        .focusRequester(cancelFocus)
+                        .width(160.dp).height(50.dp),
+                    rounded = 8.dp
+                ) {
+                    Text("取消", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}

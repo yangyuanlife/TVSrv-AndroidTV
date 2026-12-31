@@ -36,7 +36,15 @@ data class Series(
     val updatedAt: Long = 0L,
     val episodeCount: Int,
     val kind: String = "series",
+    val metaPath: String = "",
     val episodes: List<Episode>
+)
+
+data class DeletePreview(
+    val name: String,
+    val fileCount: Int,
+    val totalBytes: Long,
+    val files: List<String> = emptyList()
 )
 
 data class Progress(
@@ -138,6 +146,42 @@ class TvApi(private val baseUrl: String, private val token: String = "") {
         request("/api/history", "POST", body)
     }
 
+    private fun deleteBase(series: Series): JSONObject = JSONObject()
+        .put("categoryId", series.categoryId)
+        .put("metaPath", series.metaPath.ifBlank { series.folderName })
+        .put("folderName", series.folderName)
+
+    fun deleteSeriesPreview(series: Series): DeletePreview {
+        val o = request("/api/series/delete/preview", "POST", deleteBase(series))
+        return DeletePreview(
+            name = o.optString("name"),
+            fileCount = o.optInt("fileCount"),
+            totalBytes = o.optLong("totalBytes")
+        )
+    }
+
+    fun deleteEpisodePreview(series: Series, ep: Episode): DeletePreview {
+        val body = deleteBase(series)
+            .put("episodeFile", ep.fileName)
+            .put("episodeLabel", ep.label)
+        val o = request("/api/episode/delete/preview", "POST", body)
+        return DeletePreview(
+            name = o.optString("name"),
+            fileCount = o.optInt("fileCount"),
+            totalBytes = o.optLong("totalBytes")
+        )
+    }
+
+    fun deleteSeries(series: Series): String =
+        request("/api/series", "DELETE", deleteBase(series)).optString("message", "已删除")
+
+    fun deleteEpisode(series: Series, ep: Episode): String {
+        val body = deleteBase(series)
+            .put("episodeFile", ep.fileName)
+            .put("episodeLabel", ep.label)
+        return request("/api/episode", "DELETE", body).optString("message", "已删除选集")
+    }
+
     private fun request(path: String, method: String = "GET", body: JSONObject? = null): JSONObject {
         val text = rawRequest(path, method, body)
         return JSONObject(text)
@@ -192,6 +236,7 @@ class TvApi(private val baseUrl: String, private val token: String = "") {
             updatedAt = o.optLong("updatedAt", 0L),
             episodeCount = o.optInt("episodeCount"),
             kind = o.optString("kind", "series"),
+            metaPath = o.optString("metaPath"),
             episodes = list
         )
     }

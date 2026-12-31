@@ -7,28 +7,54 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.material3.Text
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.yangyuanlife.tvsrv.tv.ui.DeleteConfirmDialog
 import com.yangyuanlife.tvsrv.tv.ui.DetailScreen
 import com.yangyuanlife.tvsrv.tv.ui.ExitConfirmDialog
 import com.yangyuanlife.tvsrv.tv.ui.HistoryScreen
 import com.yangyuanlife.tvsrv.tv.ui.HomeScreen
 import com.yangyuanlife.tvsrv.tv.ui.LoginScreen
 import com.yangyuanlife.tvsrv.tv.ui.SearchScreen
+import com.yangyuanlife.tvsrv.tv.ui.TextMain
 import com.yangyuanlife.tvsrv.tv.ui.TvTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private sealed interface DeleteTarget {
+    data class SeriesTarget(val series: Series) : DeleteTarget
+    data class EpisodeTarget(val series: Series, val episode: Episode) : DeleteTarget
+}
+
+private data class DeletePrompt(
+    val target: DeleteTarget,
+    val title: String,
+    val name: String,
+    val detail: String
+)
 
 class MainActivity : ComponentActivity() {
     private lateinit var prefs: Prefs
@@ -60,6 +86,85 @@ private fun App(prefs: Prefs) {
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
     var refreshKey by remember { mutableStateOf(0) }
+    var deletePrompt by remember { mutableStateOf<DeletePrompt?>(null) }
+    var deleteBusy by remember { mutableStateOf(false) }
+    var deleteToast by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(deleteToast) {
+        if (deleteToast.isNotBlank()) {
+            delay(3200)
+            deleteToast = ""
+        }
+    }
+
+    fun openDeleteConfirm(acc: SavedAccount, target: DeleteTarget) {
+        if (deleteBusy) return
+        deleteBusy = true
+        scope.launch {
+            try {
+                val info = withContext(Dispatchers.IO) {
+                    val api = TvApi(acc.server, acc.token)
+                    when (target) {
+                        is DeleteTarget.SeriesTarget -> api.deleteSeriesPreview(target.series)
+                        is DeleteTarget.EpisodeTarget -> api.deleteEpisodePreview(target.series, target.episode)
+                    }
+                }
+                val mb = info.totalBytes / (1024.0 * 1024.0)
+                val sizeText = if (mb >= 1.0) "%.1f MB".format(mb) else "${info.totalBytes / 1024} KB"
+                val fallbackName = when (target) {
+                    is DeleteTarget.SeriesTarget -> target.series.name
+                    is DeleteTarget.EpisodeTarget -> target.episode.label
+                }
+                deletePrompt = DeletePrompt(
+                    target = target,
+                    title = if (target is DeleteTarget.SeriesTarget) "删除整部剧集" else "删除选集",
+                    name = info.name.ifBlank { fallbackName },
+                    detail = "共 ${info.fileCount} 个文件 · $sizeText"
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                deleteToast = "无法读取删除预览：${e.message ?: "请求失败"}"
+            } finally {
+                deleteBusy = false
+            }
+        }
+    }
+
+    fun executeDelete(acc: SavedAccount, prompt: DeletePrompt) {
+        if (deleteBusy) return
+        deleteBusy = true
+        scope.launch {
+            try {
+                val msg = withContext(Dispatchers.IO) {
+                    val api = TvApi(acc.server, acc.token)
+                    when (val t = prompt.target) {
+                        is DeleteTarget.SeriesTarget -> api.deleteSeries(t.series)
+                        is DeleteTarget.EpisodeTarget -> api.deleteEpisode(t.series, t.episode)
+                    }
+                }
+                when (val t = prompt.target) {
+                    is DeleteTarget.SeriesTarget ->
+                        prefs.deleteProgressForSeries(acc.server, acc.username, t.series.id)
+                    is DeleteTarget.EpisodeTarget ->
+                        prefs.deleteProgressForSeries(acc.server, acc.username, t.series.id, t.episode.label)
+                }
+                deletePrompt = null
+                selectedSeries = null
+                history = prefs.history(acc.server, acc.username)
+                deleteToast = msg
+                refreshKey += 1
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                deletePrompt = null
+                deleteToast = "删除失败：${e.message ?: "请求失败"}"
+            } finally {
+                deleteBusy = false
+            }
+        }
+    }
 
     DisposableEffect(lifecycleOwner, account) {
         val observer = LifecycleEventObserver { _, event ->
@@ -98,7 +203,8 @@ private fun App(prefs: Prefs) {
 
     // 遥控器返回键统一处理：先退子页面，到首页/登录页时弹窗确认是否退出 App
     BackHandler(enabled = showExitConfirm) { showExitConfirm = false }
-    BackHandler(enabled = !showExitConfirm) {
+    BackHandler(enabled = deletePrompt != null) { deletePrompt = null }
+    BackHandler(enabled = !showExitConfirm && deletePrompt == null) {
         when {
             selectedSeries != null -> selectedSeries = null
             showHistory -> showHistory = false
@@ -130,6 +236,9 @@ private fun App(prefs: Prefs) {
                         prefs.saveRating(current.server, current.username, series.id, stars)
                         ratings = prefs.ratings(current.server, current.username)
                     },
+                    canDelete = current.isAdmin,
+                    onDeleteSeries = { s -> openDeleteConfirm(current, DeleteTarget.SeriesTarget(s)) },
+                    onDeleteEpisode = { s, ep -> openDeleteConfirm(current, DeleteTarget.EpisodeTarget(s, ep)) },
                     onBack = { selectedSeries = null },
                     onPlay = { s, ep, resumeSec ->
                         val intent = Intent(ctx, PlayerActivity::class.java).apply {
@@ -206,11 +315,42 @@ private fun App(prefs: Prefs) {
             }
         }
 
+        val prompt = deletePrompt
+        if (prompt != null && current != null) {
+            DeleteConfirmDialog(
+                title = prompt.title,
+                target = prompt.name,
+                detail = prompt.detail,
+                busy = deleteBusy,
+                onConfirm = { executeDelete(current, prompt) },
+                onCancel = { deletePrompt = null }
+            )
+        }
+
         if (showExitConfirm) {
             ExitConfirmDialog(
                 onConfirm = { (ctx as? ComponentActivity)?.finish() },
                 onCancel = { showExitConfirm = false }
             )
+        }
+
+        if (deleteToast.isNotBlank()) {
+            Box(
+                modifier = Modifier.fillMaxSize().padding(bottom = 36.dp),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                Text(
+                    deleteToast,
+                    color = TextMain,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xDD2E1A22))
+                        .padding(horizontal = 20.dp, vertical = 10.dp)
+                )
+            }
         }
     }
 }

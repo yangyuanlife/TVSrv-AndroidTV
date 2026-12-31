@@ -137,6 +137,18 @@ class Prefs(context: Context) {
         })
     }
 
+    /** 删除剧集或选集后清理本机播放历史；episodeLabel 为空则清理该剧集全部记录。 */
+    fun deleteProgressForSeries(
+        server: String,
+        username: String,
+        seriesId: String,
+        episodeLabel: String? = null
+    ) {
+        writeHistory(server, username, history(server, username).filter {
+            !(it.seriesId == seriesId && (episodeLabel == null || it.episodeLabel == episodeLabel))
+        })
+    }
+
     fun clearHistory(server: String, username: String) {
         sp.edit().remove(historyKey(server, username)).apply()
     }

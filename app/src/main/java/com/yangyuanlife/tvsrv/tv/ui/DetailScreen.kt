@@ -22,12 +22,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -46,9 +50,13 @@ fun DetailScreen(
     history: List<Progress>,
     rating: Int = 0,
     onRate: (Int) -> Unit = {},
+    canDelete: Boolean = false,
+    onDeleteSeries: (Series) -> Unit = {},
+    onDeleteEpisode: (Series, Episode) -> Unit = {},
     onBack: () -> Unit,
     onPlay: (Series, Episode, Double) -> Unit
 ) {
+    var manageEpisodes by remember { mutableStateOf(false) }
     val progressMap = history.associateBy { it.seriesId + "|" + it.episodeLabel }
     val isSingleVideo = series.kind == "video" || series.episodes.size <= 1
     val firstResume = history
@@ -69,7 +77,24 @@ fun DetailScreen(
                 Text("← 返回", color = Accent, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.width(20.dp))
-            Text(series.name, color = TextMain, fontSize = 23.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(
+                series.name,
+                color = TextMain,
+                fontSize = 23.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (canDelete) {
+                Spacer(Modifier.width(16.dp))
+                TvActionButton(
+                    text = "🗑 删除整部",
+                    onClick = { onDeleteSeries(series) },
+                    modifier = Modifier.width(150.dp),
+                    textColor = Color(0xFFFF6B6B)
+                )
+            }
         }
 
         Column(
@@ -197,7 +222,18 @@ fun DetailScreen(
 
             if (!isSingleVideo) {
                 Spacer(Modifier.height(28.dp))
-                SectionTitle("选集")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SectionTitle("选集")
+                    if (canDelete) {
+                        Spacer(Modifier.width(20.dp))
+                        TvActionButton(
+                            text = if (manageEpisodes) "✓ 完成管理" else "🗑 管理选集（删除）",
+                            onClick = { manageEpisodes = !manageEpisodes },
+                            modifier = Modifier.width(200.dp),
+                            textColor = if (manageEpisodes) Accent else TextMuted
+                        )
+                    }
+                }
             }
         }
 
@@ -216,39 +252,53 @@ fun DetailScreen(
                     else 0f
                     val finished = pct >= 0.98f
                     FocusCard(
-                        onClick = { onPlay(series, ep, if (finished) 0.0 else rec?.position ?: 0.0) },
+                        onClick = {
+                            if (manageEpisodes) onDeleteEpisode(series, ep)
+                            else onPlay(series, ep, if (finished) 0.0 else rec?.position ?: 0.0)
+                        },
                         modifier = Modifier.height(66.dp),
                         rounded = 8.dp
                     ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                ep.label,
-                                color = if (finished) OkColor else TextMain,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (pct > 0f) {
-                                Spacer(Modifier.height(5.dp))
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .height(3.dp)
-                                        .clip(RoundedCornerShape(2.dp))
-                                        .background(BorderColor)
-                                ) {
+                        Box(Modifier.fillMaxSize()) {
+                            Column(
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    ep.label,
+                                    color = if (manageEpisodes) Color(0xFFFF9B9B)
+                                    else if (finished) OkColor else TextMain,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (pct > 0f) {
+                                    Spacer(Modifier.height(5.dp))
                                     Box(
                                         Modifier
-                                            .fillMaxWidth(if (finished) 1f else pct)
+                                            .fillMaxWidth()
                                             .height(3.dp)
-                                            .background(if (finished) OkColor else Accent)
-                                    )
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(BorderColor)
+                                    ) {
+                                        Box(
+                                            Modifier
+                                                .fillMaxWidth(if (finished) 1f else pct)
+                                                .height(3.dp)
+                                                .background(if (finished) OkColor else Accent)
+                                        )
+                                    }
                                 }
+                            }
+                            if (manageEpisodes) {
+                                Text(
+                                    "🗑",
+                                    color = Color(0xFFFF6B6B),
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.align(Alignment.TopEnd).padding(3.dp)
+                                )
                             }
                         }
                     }
