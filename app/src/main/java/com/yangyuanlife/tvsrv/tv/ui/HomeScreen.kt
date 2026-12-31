@@ -51,6 +51,7 @@ fun HomeScreen(
     onSelectCategory: (Category?) -> Unit,
     onOpenSeries: (Series) -> Unit,
     onOpenHistory: () -> Unit,
+    onOpenSearch: () -> Unit,
     onRetry: () -> Unit,
     onSwitchAccount: () -> Unit
 ) {
@@ -61,6 +62,7 @@ fun HomeScreen(
             switchLabel = switchLabel,
             onBack = { onSelectCategory(null) },
             onOpenHistory = onOpenHistory,
+            onOpenSearch = onOpenSearch,
             onSwitchAccount = onSwitchAccount
         )
 
@@ -155,6 +157,7 @@ private fun TopBar(
     switchLabel: String,
     onBack: () -> Unit,
     onOpenHistory: () -> Unit,
+    onOpenSearch: () -> Unit,
     onSwitchAccount: () -> Unit
 ) {
     Row(
@@ -188,6 +191,10 @@ private fun TopBar(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("当前账号：$username", color = TextMuted, fontSize = 15.sp)
             Spacer(Modifier.width(16.dp))
+            FocusCard(onClick = onOpenSearch, modifier = Modifier.width(106.dp).height(44.dp), rounded = 8.dp) {
+                Text("🔍 搜索", color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.width(12.dp))
             FocusCard(onClick = onOpenHistory, modifier = Modifier.width(120.dp).height(44.dp), rounded = 8.dp) {
                 Text("历史记录", color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }

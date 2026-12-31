@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -31,6 +32,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +40,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -182,7 +186,8 @@ fun TvTextField(
     onValueChange: (String) -> Unit,
     label: String,
     modifier: Modifier = Modifier,
-    password: Boolean = false
+    password: Boolean = false,
+    focusRequester: FocusRequester? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
@@ -228,7 +233,9 @@ fun TvTextField(
             ),
             textStyle = TextStyle(fontSize = 16.sp, color = TextMain),
             interactionSource = interactionSource,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().let { m ->
+                if (focusRequester != null) m.focusRequester(focusRequester) else m
+            }
         )
     }
 }
@@ -266,4 +273,47 @@ fun MessageText(text: String, color: Color = TextMuted, size: Int = 14) {
         overflow = TextOverflow.Ellipsis,
         textAlign = TextAlign.Start
     )
+}
+
+/** 遥控器返回键退出确认：默认焦点在「否」，避免误按直接退出。 */
+@Composable
+fun ExitConfirmDialog(onConfirm: () -> Unit, onCancel: () -> Unit) {
+    val cancelFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { cancelFocus.requestFocus() }
+    Box(
+        modifier = Modifier.fillMaxSize().background(Color(0xCC0B0D12)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(Surface)
+                .padding(32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("确定要退出 TVSrv 吗？", color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            Text("按遥控器「是」退出应用，「否」继续观看", color = TextMuted, fontSize = 15.sp)
+            Spacer(Modifier.height(24.dp))
+            Row {
+                FocusCard(
+                    onClick = onConfirm,
+                    modifier = Modifier.width(140.dp).height(48.dp),
+                    rounded = 8.dp
+                ) {
+                    Text("是 · 退出", color = Color(0xFFFF6B6B), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.width(16.dp))
+                FocusCard(
+                    onClick = onCancel,
+                    modifier = Modifier
+                        .focusRequester(cancelFocus)
+                        .width(140.dp).height(48.dp),
+                    rounded = 8.dp
+                ) {
+                    Text("否 · 继续", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
 }
