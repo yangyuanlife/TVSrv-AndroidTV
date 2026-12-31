@@ -37,7 +37,7 @@ object Pinyin {
         val nfd = Normalizer.normalize(input, Normalizer.Form.NFD)
         val sb = StringBuilder()
         for (ch in nfd) {
-            val type = Character.getType(ch)
+            val type = Character.getType(ch).toInt()
             if (type != Character.NON_SPACING_MARK &&
                 type != Character.ENCLOSING_MARK &&
                 type != Character.COMBINING_SPACING_MARK
