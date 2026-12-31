@@ -62,7 +62,9 @@ class PlayerActivity : ComponentActivity() {
     private var usingSoftware = false
     private var playerState by mutableStateOf<ExoPlayer?>(null)
     private var errorState by mutableStateOf("")
-    private lateinit var api: TvApi
+    private lateinit var prefs: Prefs
+    private lateinit var server: String
+    private lateinit var username: String
     private lateinit var baseRec: Progress
     private val bg = CoroutineScope(Dispatchers.IO + Job())
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -71,11 +73,11 @@ class PlayerActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val i = intent
         val url = i.getStringExtra("url").orEmpty()
-        val server = i.getStringExtra("server").orEmpty()
-        val token = i.getStringExtra("token").orEmpty()
+        server = i.getStringExtra("server").orEmpty()
+        username = i.getStringExtra("username").orEmpty()
         resumeMs = i.getLongExtra("resumeMs", 0L).coerceAtLeast(0L)
 
-        api = TvApi(server, token)
+        prefs = Prefs(this)
         baseRec = Progress(
             categoryId = i.getStringExtra("categoryId").orEmpty(),
             seriesId = i.getStringExtra("seriesId").orEmpty(),
@@ -231,9 +233,9 @@ class PlayerActivity : ComponentActivity() {
         val rec = baseRec.copy(position = posMs / 1000.0, duration = durSec)
         bg.launch {
             try {
-                api.saveProgress(rec)
+                prefs.saveProgress(server, username, rec)
             } catch (_: Exception) {
-                // 网络异常时静默，不影响播放
+                // 本地存储异常时静默，不影响播放
             }
         }
     }

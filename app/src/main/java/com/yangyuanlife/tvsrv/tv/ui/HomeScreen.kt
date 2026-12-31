@@ -22,18 +22,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,57 +37,31 @@ import com.yangyuanlife.tvsrv.tv.Category
 import com.yangyuanlife.tvsrv.tv.Progress
 import com.yangyuanlife.tvsrv.tv.SavedAccount
 import com.yangyuanlife.tvsrv.tv.Series
-import com.yangyuanlife.tvsrv.tv.TvApi
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 @Composable
 fun HomeScreen(
     account: SavedAccount,
-    refreshKey: Int = 0,
+    categories: List<Category>,
+    allSeries: List<Series>,
+    history: List<Progress>,
+    loading: Boolean,
+    error: String,
     switchLabel: String = "切换账号",
     selectedCategory: Category? = null,
     onSelectCategory: (Category?) -> Unit,
     onOpenSeries: (Series) -> Unit,
+    onOpenHistory: () -> Unit,
+    onRetry: () -> Unit,
     onSwitchAccount: () -> Unit
 ) {
-    val api = remember(account) { TvApi(account.server, account.token) }
-    var categories by remember { mutableStateOf<List<Category>>(emptyList()) }
-    var allSeries by remember { mutableStateOf<List<Series>>(emptyList()) }
-    var history by remember { mutableStateOf<List<Progress>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf("") }
-    var reloadTick by remember { mutableStateOf(0) }
-
-    LaunchedEffect(account, reloadTick, refreshKey) {
-        loading = true
-        error = ""
-        try {
-            val (c, s, h) = withContext(Dispatchers.IO) {
-                Triple(api.categories(), api.library(), api.history())
-            }
-            categories = c
-            allSeries = s
-            history = h
-            loading = false
-        } catch (e: CancellationException) {
-            // 账号切换或刷新导致协程被取消，不是加载失败，交给 Compose 重新调度
-            throw e
-        } catch (e: Exception) {
-            error = e.message ?: "加载失败"
-            loading = false
-        }
-    }
-
     Column(modifier = Modifier.fillMaxSize().background(Bg)) {
         TopBar(
             username = account.username,
             category = selectedCategory,
             switchLabel = switchLabel,
             onBack = { onSelectCategory(null) },
-            onSwitchAccount = onSwitchAccount,
-            onRefresh = { reloadTick += 1 }
+            onOpenHistory = onOpenHistory,
+            onSwitchAccount = onSwitchAccount
         )
 
         if (loading) {
@@ -107,7 +75,7 @@ fun HomeScreen(
             ) {
                 MessageText("加载失败：$error", color = Color(0xFFFF6B6B), size = 16)
                 Spacer(Modifier.height(16.dp))
-                PrimaryButton(text = "重试", onClick = { reloadTick += 1 })
+                PrimaryButton(text = "重试", onClick = onRetry)
             }
             return@Column
         }
@@ -140,7 +108,7 @@ fun HomeScreen(
                     .padding(horizontal = 44.dp, vertical = 20.dp)
             ) {
                 val continueItems = history.filter { it.position > 5 && it.duration > 0 &&
-                    it.position < it.duration * 0.98 }.take(12)
+                    it.position < it.duration * 0.98 }.take(6)
                 if (continueItems.isNotEmpty()) {
                     SectionTitle("继续观看")
                     LazyRow(
@@ -186,8 +154,8 @@ private fun TopBar(
     category: Category?,
     switchLabel: String,
     onBack: () -> Unit,
-    onSwitchAccount: () -> Unit,
-    onRefresh: () -> Unit
+    onOpenHistory: () -> Unit,
+    onSwitchAccount: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -220,8 +188,8 @@ private fun TopBar(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("当前账号：$username", color = TextMuted, fontSize = 15.sp)
             Spacer(Modifier.width(16.dp))
-            FocusCard(onClick = onRefresh, modifier = Modifier.width(90.dp).height(44.dp), rounded = 8.dp) {
-                Text("刷新", color = TextMain, fontSize = 15.sp)
+            FocusCard(onClick = onOpenHistory, modifier = Modifier.width(120.dp).height(44.dp), rounded = 8.dp) {
+                Text("历史记录", color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.width(12.dp))
             FocusCard(onClick = onSwitchAccount, modifier = Modifier.width(120.dp).height(44.dp), rounded = 8.dp) {

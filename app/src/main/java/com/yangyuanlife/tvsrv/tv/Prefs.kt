@@ -95,4 +95,66 @@ class Prefs(context: Context) {
     fun rememberServer(server: String) {
         sp.edit().putString("lastServer", server.trimEnd('/')).apply()
     }
+
+    // ---- 本地播放历史（按服务端+账号隔离，只存本机，不上传服务端） ----
+    private fun historyKey(server: String, username: String) = "history|$server|$username"
+
+    fun history(server: String, username: String): List<Progress> {
+        val raw = sp.getString(historyKey(server, username), "[]").orEmpty()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                Progress(
+                    categoryId = o.optString("categoryId"),
+                    seriesId = o.optString("seriesId"),
+                    seriesName = o.optString("seriesName"),
+                    episodeLabel = o.optString("episodeLabel"),
+                    position = o.optDouble("position", 0.0),
+                    duration = o.optDouble("duration", 0.0),
+                    updatedAt = o.optString("updatedAt")
+                )
+            }.sortedByDescending { it.updatedAt.toLongOrNull() ?: 0L }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveProgress(server: String, username: String, rec: Progress) {
+        if (rec.seriesId.isBlank() || rec.episodeLabel.isBlank()) return
+        val key = rec.seriesId + "|" + rec.episodeLabel
+        val list = history(server, username)
+            .filter { (it.seriesId + "|" + it.episodeLabel) != key }
+            .toMutableList()
+        list.add(0, rec.copy(updatedAt = System.currentTimeMillis().toString()))
+        writeHistory(server, username, list.take(200))
+    }
+
+    fun deleteProgress(server: String, username: String, rec: Progress) {
+        val key = rec.seriesId + "|" + rec.episodeLabel
+        writeHistory(server, username, history(server, username).filter {
+            (it.seriesId + "|" + it.episodeLabel) != key
+        })
+    }
+
+    fun clearHistory(server: String, username: String) {
+        sp.edit().remove(historyKey(server, username)).apply()
+    }
+
+    private fun writeHistory(server: String, username: String, list: List<Progress>) {
+        val arr = JSONArray()
+        list.forEach {
+            arr.put(
+                JSONObject()
+                    .put("categoryId", it.categoryId)
+                    .put("seriesId", it.seriesId)
+                    .put("seriesName", it.seriesName)
+                    .put("episodeLabel", it.episodeLabel)
+                    .put("position", it.position)
+                    .put("duration", it.duration)
+                    .put("updatedAt", it.updatedAt)
+            )
+        }
+        sp.edit().putString(historyKey(server, username), arr.toString()).apply()
+    }
 }

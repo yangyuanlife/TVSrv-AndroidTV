@@ -17,9 +17,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.yangyuanlife.tvsrv.tv.ui.DetailScreen
+import com.yangyuanlife.tvsrv.tv.ui.HistoryScreen
 import com.yangyuanlife.tvsrv.tv.ui.HomeScreen
 import com.yangyuanlife.tvsrv.tv.ui.LoginScreen
 import com.yangyuanlife.tvsrv.tv.ui.TvTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -42,7 +44,12 @@ private fun App(prefs: Prefs) {
     var account by remember { mutableStateOf<SavedAccount?>(null) }
     var selectedCategory by remember { mutableStateOf<Category?>(null) }
     var selectedSeries by remember { mutableStateOf<Series?>(null) }
+    var showHistory by remember { mutableStateOf(false) }
+    var categories by remember { mutableStateOf<List<Category>>(emptyList()) }
+    var allSeries by remember { mutableStateOf<List<Series>>(emptyList()) }
     var history by remember { mutableStateOf<List<Progress>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf("") }
     var refreshKey by remember { mutableStateOf(0) }
 
     DisposableEffect(lifecycleOwner, account) {
@@ -57,10 +64,25 @@ private fun App(prefs: Prefs) {
 
     LaunchedEffect(account, refreshKey) {
         val acc = account ?: return@LaunchedEffect
-        val h = withContext(Dispatchers.IO) {
-            try { TvApi(acc.server, acc.token).history() } catch (_: Exception) { emptyList() }
+        loading = true
+        error = ""
+        try {
+            val (c, s) = withContext(Dispatchers.IO) {
+                val api = TvApi(acc.server, acc.token)
+                Pair(api.categories(), api.library())
+            }
+            categories = c
+            allSeries = s
+        } catch (e: CancellationException) {
+            // 账号切换或刷新导致协程取消，不是加载失败
+            throw e
+        } catch (e: Exception) {
+            error = e.message ?: "加载失败"
+        } finally {
+            loading = false
         }
-        history = h
+        // 历史记录只读本机，不请求服务端
+        history = prefs.history(acc.server, acc.username)
     }
 
     val current = account
@@ -69,6 +91,7 @@ private fun App(prefs: Prefs) {
             account = acc
             selectedCategory = null
             selectedSeries = null
+            showHistory = false
             refreshKey += 1
         })
     } else {
@@ -83,7 +106,7 @@ private fun App(prefs: Prefs) {
                     val intent = Intent(ctx, PlayerActivity::class.java).apply {
                         putExtra("url", ep.url)
                         putExtra("server", current.server)
-                        putExtra("token", current.token)
+                        putExtra("username", current.username)
                         putExtra("seriesId", s.id)
                         putExtra("seriesName", s.name)
                         putExtra("categoryId", s.categoryId)
@@ -93,16 +116,38 @@ private fun App(prefs: Prefs) {
                     ctx.startActivity(intent)
                 }
             )
+        } else if (showHistory) {
+            BackHandler { showHistory = false }
+            HistoryScreen(
+                history = history,
+                allSeries = allSeries,
+                onBack = { showHistory = false },
+                onOpenSeries = { selectedSeries = it },
+                onDelete = { rec ->
+                    prefs.deleteProgress(current.server, current.username, rec)
+                    history = prefs.history(current.server, current.username)
+                },
+                onClear = {
+                    prefs.clearHistory(current.server, current.username)
+                    history = prefs.history(current.server, current.username)
+                }
+            )
         } else {
             BackHandler { (ctx as? ComponentActivity)?.finish() }
             val hasSavedPassword = prefs.savedPassword(current.server, current.username).isNotBlank()
             HomeScreen(
                 account = current,
-                refreshKey = refreshKey,
+                categories = categories,
+                allSeries = allSeries,
+                history = history,
+                loading = loading,
+                error = error,
                 switchLabel = if (hasSavedPassword) "切换账号" else "退出登录",
                 selectedCategory = selectedCategory,
                 onSelectCategory = { selectedCategory = it },
                 onOpenSeries = { selectedSeries = it },
+                onOpenHistory = { showHistory = true },
+                onRetry = { refreshKey += 1 },
                 onSwitchAccount = {
                     // 未保存密码时等同于退出登录：清掉该账号与 token，快速切换列表不再可一键进入
                     if (!hasSavedPassword) {
@@ -111,6 +156,7 @@ private fun App(prefs: Prefs) {
                     account = null
                     selectedCategory = null
                     selectedSeries = null
+                    showHistory = false
                 }
             )
         }
