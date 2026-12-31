@@ -3,6 +3,7 @@ package com.yangyuanlife.tvsrv.tv
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.LayoutInflater
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -94,13 +95,8 @@ class PlayerActivity : ComponentActivity() {
             Box(modifier = Modifier.fillMaxSize().background(Bg)) {
                 AndroidView(
                     factory = { ctx ->
-                        PlayerView(ctx).apply {
-                            useController = true
-                            // TextureView 对部分 Android TV 的 SurfaceView 黑屏更兼容
-                            setSurfaceType(PlayerView.SURFACE_TYPE_TEXTURE_VIEW)
-                            setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                            controllerShowTimeoutMs = 3500
-                        }
+                        // 通过 XML 的 surface_type=texture_view 绕开部分 Android TV 的 SurfaceView 黑屏
+                        LayoutInflater.from(ctx).inflate(R.layout.player_view, null) as PlayerView
                     },
                     update = { view -> view.setPlayer(currentPlayer) },
                     modifier = Modifier.fillMaxSize()
@@ -195,7 +191,7 @@ class PlayerActivity : ComponentActivity() {
 
                     override fun onVideoSizeChanged(size: VideoSize) {
                         videoWidth = size.width
-                        Log.i(TAG, "视频尺寸 ${size.width}x${size.height} rotation=${size.rotationDegrees} 软解=$usingSoftware")
+                        Log.i(TAG, "视频尺寸 ${size.width}x${size.height} 软解=$usingSoftware")
                     }
 
                     override fun onPlayerError(error: PlaybackException) {
