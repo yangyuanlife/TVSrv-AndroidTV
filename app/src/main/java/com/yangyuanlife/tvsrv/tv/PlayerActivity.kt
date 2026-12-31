@@ -92,8 +92,9 @@ class PlayerActivity : ComponentActivity() {
     private var mediaSession: MediaSessionCompat? = null
     private var lastToggleAt = 0L
     private var holdSeekActive = false
-    private var wasPlayingBeforeHoldSeek = true
+    private var longPressActive = false
     private var lastHoldSeekAt = 0L
+    private var pendingSeekMs = -1L
     private var enhanceLevel = 1
     private var decoderModeName = "AUTO"
     private var ffmpegDemuxTried = false
@@ -277,8 +278,8 @@ class PlayerActivity : ComponentActivity() {
      *   控制条打开时按 OK/确认键：交给焦点系统点击当前聚焦按钮（默认焦点在“播放”按钮，
      *   点击即恢复播放并收起控制条）
      * - 控制条打开时按返回键：只关闭控制条，不退出播放；关闭后再按返回键才退出播放器
-     * - 控制条隐藏时按左/右键：立即快退/快进 10 秒；按住不放持续快退/快进并暂停播放，
-     *   松开按键后才继续播放；只显示进度条，不弹出控制条
+     * - 控制条隐藏时按左/右键：单击快退/快进 10 秒并自动播放；按住不放按 max(10 秒, 总长/60)
+     *   持续快退/快进，松手或 1.5 秒无按键后定位到最新位置并自动播放；只显示进度条，不弹出控制条
      * - 控制条打开时按左/右键：交给焦点系统移动按钮焦点
      *
      * 兼容三类电视遥控器：媒体键作为 KeyEvent 送入 Activity、
@@ -428,37 +429,67 @@ class PlayerActivity : ComponentActivity() {
         else -> false
     }
 
-    /** 按下或长按快退/快进：先暂停播放，按住期间持续按 10 秒步进，松手才恢复播放 */
+    /**
+     * 快退/快进规则：
+     * - 按一次：按 10 秒步长跳转并立即自动播放
+     * - 按住不放：进入长按持续 seek，步长 = max(10 秒, 视频总长 / 60)，进度条随按住时间持续更新
+     * - 松手或 1.5 秒无后续按键：定位到最新目标位置并自动播放，同时保存进度
+     */
     private fun beginOrContinueSeek(back: Boolean) {
         val p = player ?: return
         val now = SystemClock.elapsedRealtime()
         if (!holdSeekActive) {
             holdSeekActive = true
-            wasPlayingBeforeHoldSeek = p.playWhenReady
-            p.playWhenReady = false
-        } else if (now - lastHoldSeekAt < 180L) {
-            // 遥控器长按 repeat 很密，节流避免 seek 过猛导致卡顿
-            mainHandler.removeCallbacks(holdSeekEndRunnable)
-            mainHandler.postDelayed(holdSeekEndRunnable, 700L)
-            return
+            longPressActive = false
+            pendingSeekMs = -1L
+            // 单击后也要自动播放，不把播放状态暂停掉
+            p.playWhenReady = true
+            seekBy(if (back) -10_000L else 10_000L, report = false)
+        } else {
+            // 连续按键超过 220ms 即视为长按
+            if (!longPressActive && now - lastHoldSeekAt >= 220L) {
+                longPressActive = true
+                // 长按期间暂停画面持续 seek，避免边播边跳造成卡顿或停住
+                p.playWhenReady = false
+            }
+            if (now - lastHoldSeekAt < 180L) {
+                // 遥控器长按 repeat 很密，节流避免 seek 过猛导致卡顿
+                mainHandler.removeCallbacks(holdSeekEndRunnable)
+                mainHandler.postDelayed(holdSeekEndRunnable, 1_500L)
+                return
+            }
+            val step = adaptiveSeekStepMs()
+            seekBy(if (back) -step else step, report = false)
         }
         lastHoldSeekAt = now
-        seekBy(if (back) -10_000L else 10_000L, report = false)
+        // 1.5 秒没有新的按键事件（含遥控器丢 UP 的情况）就自动前进并播放
         mainHandler.removeCallbacks(holdSeekEndRunnable)
-        mainHandler.postDelayed(holdSeekEndRunnable, 700L)
+        mainHandler.postDelayed(holdSeekEndRunnable, 1_500L)
         mainHandler.removeCallbacks(seekHideRunnable)
         mainHandler.postDelayed(seekHideRunnable, 2_500L)
     }
 
-    /** 松开快退/快进键：保存进度并恢复播放，进度条再停留片刻 */
+    /** 长按步长：视频总长的 1/60，若不足 10 秒则取 10 秒 */
+    private fun adaptiveSeekStepMs(): Long {
+        val dur = player?.duration?.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
+        return maxOf(10_000L, dur / 60L)
+    }
+
+    /** 松开快退/快进键或看门狗超时：定位到最新位置并自动播放，保存进度 */
     private fun endHoldSeek() {
         if (!holdSeekActive) return
         holdSeekActive = false
+        longPressActive = false
         mainHandler.removeCallbacks(holdSeekEndRunnable)
-        reportNow()
-        if (wasPlayingBeforeHoldSeek && player?.playbackState == Player.STATE_READY) {
-            player?.playWhenReady = true
+        val p = player
+        val target = pendingSeekMs
+        pendingSeekMs = -1L
+        if (p != null && target >= 0L && kotlin.math.abs(p.currentPosition - target) > 500L) {
+            p.seekTo(target)
         }
+        // 不检查 playbackState：连续 seek 后常处于 BUFFERING，设为 true 后缓冲完会自动起播
+        p?.playWhenReady = true
+        reportNow(target)
         mainHandler.removeCallbacks(seekHideRunnable)
         mainHandler.postDelayed(seekHideRunnable, 2_000L)
     }
@@ -491,10 +522,12 @@ class PlayerActivity : ComponentActivity() {
     private fun seekBy(deltaMs: Long, report: Boolean = true) {
         val p = player ?: return
         val dur = p.duration
-        val from = p.currentPosition.coerceAtLeast(0L)
+        // 连续 seek 时用上一次的目标位置作基准，避免播放器尚未缓冲到位而丢步
+        val from = (if (pendingSeekMs >= 0L) pendingSeekMs else p.currentPosition).coerceAtLeast(0L)
         val target = (from + deltaMs).coerceAtLeast(0L).let {
             if (dur != C.TIME_UNSET && dur > 0) it.coerceAtMost(dur) else it
         }
+        pendingSeekMs = target
         val actualDelta = target - from
         p.seekTo(target)
         positionMs = target
@@ -645,6 +678,9 @@ class PlayerActivity : ComponentActivity() {
         player?.release()
         player = null
         released = false
+        holdSeekActive = false
+        longPressActive = false
+        pendingSeekMs = -1L
         resumeMs = pos.coerceAtLeast(0L)
         resumeDone = false
         videoWidth = 0
@@ -669,9 +705,9 @@ class PlayerActivity : ComponentActivity() {
         restartPlayer()
     }
 
-    private fun reportNow() {
+    private fun reportNow(positionOverride: Long = -1L) {
         val p = player ?: return
-        val posMs = p.currentPosition.coerceAtLeast(0L)
+        val posMs = (if (positionOverride >= 0L) positionOverride else p.currentPosition).coerceAtLeast(0L)
         if (posMs <= 0) return
         val rawDur = p.duration
         val durSec = if (rawDur == C.TIME_UNSET || rawDur <= 0) 0.0 else rawDur / 1000.0
@@ -690,6 +726,8 @@ class PlayerActivity : ComponentActivity() {
         if (released) return
         released = true
         holdSeekActive = false
+        longPressActive = false
+        pendingSeekMs = -1L
         mainHandler.removeCallbacksAndMessages(null)
         decoderManager?.detach()
         decoderManager = null
@@ -902,7 +940,7 @@ private fun BoxScope.ControlBar(
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            "按暂停键或中间 OK 键打开控制条 · 返回键关闭 · 按住左右键持续快退/快进，松手继续播放",
+            "按暂停键或中间 OK 键打开控制条 · 返回键关闭 · 按住左右键持续快退/快进，松手自动播放",
             color = TextMuted, fontSize = 13.sp
         )
     }
