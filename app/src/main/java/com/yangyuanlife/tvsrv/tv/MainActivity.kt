@@ -84,6 +84,7 @@ private fun App(prefs: Prefs) {
     var history by remember { mutableStateOf<List<Progress>>(emptyList()) }
     var ratings by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var sortMode by remember { mutableStateOf("default") }
+    var coverLayout by remember { mutableStateOf("portrait") }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
     var refreshKey by remember { mutableStateOf(0) }
@@ -200,6 +201,7 @@ private fun App(prefs: Prefs) {
         history = prefs.history(acc.server, acc.username)
         ratings = prefs.ratings(acc.server, acc.username)
         sortMode = prefs.sortMode(acc.server, acc.username)
+        coverLayout = prefs.coverLayout(acc.server, acc.username)
     }
 
     // 遥控器返回键统一处理：先退子页面，到首页/登录页时弹窗确认是否退出 App
@@ -232,6 +234,7 @@ private fun App(prefs: Prefs) {
                 DetailScreen(
                     series = series,
                     history = history,
+                    coverLayout = coverLayout,
                     rating = ratings[series.id] ?: 0,
                     onRate = { stars ->
                         prefs.saveRating(current.server, current.username, series.id, stars)
@@ -292,6 +295,7 @@ private fun App(prefs: Prefs) {
                     selectedCategory = selectedCategory,
                     ratings = ratings,
                     sortMode = sortMode,
+                    coverLayout = coverLayout,
                     onSelectCategory = { selectedCategory = it },
                     onOpenSeries = { selectedSeries = it },
                     onOpenHistory = { showHistory = true },
@@ -299,6 +303,10 @@ private fun App(prefs: Prefs) {
                     onSortModeChange = { mode ->
                         prefs.saveSortMode(current.server, current.username, mode)
                         sortMode = mode
+                    },
+                    onCoverLayoutChange = { layout ->
+                        prefs.saveCoverLayout(current.server, current.username, layout)
+                        coverLayout = layout
                     },
                     onRetry = { refreshKey += 1 },
                     onSwitchAccount = {

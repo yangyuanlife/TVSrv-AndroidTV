@@ -200,6 +200,14 @@ class Prefs(context: Context) {
         sp.edit().putString("sort|$server|$username", mode).apply()
     }
 
+    /** 分类封面版面：portrait（竖版）| wide（横版，一行 3 个） */
+    fun coverLayout(server: String, username: String): String =
+        sp.getString("layout|$server|$username", "portrait").orEmpty().ifBlank { "portrait" }
+
+    fun saveCoverLayout(server: String, username: String, layout: String) {
+        sp.edit().putString("layout|$server|$username", layout).apply()
+    }
+
     // ---- 播放器画质增强与解码模式（全局，仅存本机） ----
     // 默认关闭：老电视叠加实时 GL 特效容易掉帧或干扰首帧回调；用户可在控制条手动开启
     fun enhanceLevel(): Int {

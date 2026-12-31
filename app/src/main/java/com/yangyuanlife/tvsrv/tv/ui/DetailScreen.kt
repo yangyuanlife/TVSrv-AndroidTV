@@ -33,6 +33,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.aspectRatio
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,6 +49,7 @@ import com.yangyuanlife.tvsrv.tv.Series
 fun DetailScreen(
     series: Series,
     history: List<Progress>,
+    coverLayout: String = "portrait",
     rating: Int = 0,
     onRate: (Int) -> Unit = {},
     canDelete: Boolean = false,
@@ -103,10 +105,13 @@ fun DetailScreen(
                 .padding(horizontal = 44.dp, vertical = 22.dp)
         ) {
             Row(verticalAlignment = Alignment.Top) {
+                val coverModifier = if (coverLayout == "wide") {
+                    Modifier.width(440.dp).aspectRatio(16f / 9f)
+                } else {
+                    Modifier.width(196.dp).height(268.dp)
+                }
                 Box(
-                    modifier = Modifier
-                        .width(196.dp)
-                        .height(268.dp)
+                    modifier = coverModifier
                         .clip(RoundedCornerShape(12.dp))
                         .background(SurfaceHi),
                     contentAlignment = Alignment.Center

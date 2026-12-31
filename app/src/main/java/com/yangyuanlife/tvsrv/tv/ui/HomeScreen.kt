@@ -35,6 +35,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.aspectRatio
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,11 +60,13 @@ fun HomeScreen(
     selectedCategory: Category? = null,
     ratings: Map<String, Int> = emptyMap(),
     sortMode: String = "default",
+    coverLayout: String = "portrait",
     onSelectCategory: (Category?) -> Unit,
     onOpenSeries: (Series) -> Unit,
     onOpenHistory: () -> Unit,
     onOpenSearch: () -> Unit,
     onSortModeChange: (String) -> Unit,
+    onCoverLayoutChange: (String) -> Unit,
     onRetry: () -> Unit,
     onSwitchAccount: () -> Unit
 ) {
@@ -75,10 +78,14 @@ fun HomeScreen(
                 category = selectedCategory,
                 switchLabel = switchLabel,
                 sortMode = sortMode,
+                coverLayout = coverLayout,
                 onBack = { onSelectCategory(null) },
                 onOpenHistory = onOpenHistory,
                 onOpenSearch = onOpenSearch,
                 onOpenSort = { showSortMenu = true },
+                onToggleLayout = {
+                    onCoverLayoutChange(if (coverLayout == "wide") "portrait" else "wide")
+                },
                 onSwitchAccount = onSwitchAccount
             )
 
@@ -116,6 +123,22 @@ fun HomeScreen(
             if (catSeries.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("该分类下暂无内容", color = TextMuted, fontSize = 18.sp)
+                }
+            } else if (coverLayout == "wide") {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    contentPadding = PaddingValues(horizontal = 44.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(22.dp),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(catSeries, key = { it.id }) { series ->
+                        WideTile(
+                            series = series,
+                            rating = ratings[series.id] ?: 0,
+                            onClick = { onOpenSeries(series) }
+                        )
+                    }
                 }
             } else {
                 LazyVerticalGrid(
@@ -199,10 +222,12 @@ private fun TopBar(
     category: Category?,
     switchLabel: String,
     sortMode: String,
+    coverLayout: String,
     onBack: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSort: () -> Unit,
+    onToggleLayout: () -> Unit,
     onSwitchAccount: () -> Unit
 ) {
     Row(
@@ -248,6 +273,17 @@ private fun TopBar(
                         rounded = 8.dp
                     ) {
                         Text(sortText, color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    FocusCard(
+                        onClick = onToggleLayout,
+                        modifier = Modifier.width(132.dp).height(44.dp),
+                        rounded = 8.dp
+                    ) {
+                        Text(
+                            if (coverLayout == "wide") "版面·横版" else "版面·竖版",
+                            color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold
+                        )
                     }
                     Spacer(Modifier.width(12.dp))
                 }
@@ -387,6 +423,65 @@ private fun ContinueCard(rec: Progress, onClick: () -> Unit) {
 }
 
 @Composable
+private fun WideTile(
+    series: Series,
+    rating: Int,
+    onClick: () -> Unit
+) {
+    FocusCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .background(SurfaceHi),
+                contentAlignment = Alignment.Center
+            ) {
+                if (series.picUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(LocalContext.current)
+                            .data(series.picUrl)
+                            .crossfade(true)
+                            .build(),
+                        contentDescription = series.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Text("🎬", fontSize = 42.sp, color = TextMuted)
+                }
+                if (rating > 0) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xDD0B0D12))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text("★ $rating", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Text(
+                    series.name,
+                    color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(3.dp))
+                val summary = series.plot.trim().replace('\n', ' ').ifBlank { series.remarks }
+                Text(
+                    summary,
+                    color = TextMuted, fontSize = 12.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun PosterTile(
     series: Series,
     onClick: () -> Unit,
@@ -439,6 +534,13 @@ fun PosterTile(
                     color = TextMuted, fontSize = 12.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
+                if (series.plot.isNotBlank()) {
+                    Text(
+                        series.plot.trim().replace('\n', ' '),
+                        color = TextMuted, fontSize = 11.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
