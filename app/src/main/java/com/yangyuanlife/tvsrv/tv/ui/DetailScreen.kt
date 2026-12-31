@@ -51,8 +51,8 @@ fun DetailScreen(
     rating: Int = 0,
     onRate: (Int) -> Unit = {},
     canDelete: Boolean = false,
-    onDeleteSeries: (Series) -> Unit = {},
-    onDeleteEpisode: (Series, Episode) -> Unit = {},
+    onDeleteSeries: (Series) -> Unit = { _ -> },
+    onDeleteEpisode: (Series, Episode) -> Unit = { _, _ -> },
     onBack: () -> Unit,
     onPlay: (Series, Episode, Double) -> Unit
 ) {
