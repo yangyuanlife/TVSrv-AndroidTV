@@ -1,8 +1,11 @@
 package com.yangyuanlife.tvsrv.tv
 
+import android.app.PendingIntent
+import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -19,8 +22,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -47,6 +53,9 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.ui.PlayerView
+import androidx.media.session.MediaButtonReceiver
+import androidx.media.session.MediaSessionCompat
+import androidx.media.session.PlaybackStateCompat
 import com.yangyuanlife.tvsrv.tv.ui.Accent
 import com.yangyuanlife.tvsrv.tv.ui.Bg
 import com.yangyuanlife.tvsrv.tv.ui.FocusCard
@@ -71,6 +80,8 @@ class PlayerActivity : ComponentActivity() {
     private var videoWidth = 0
     private var autoSoftTried = false
     private var usingSoftware = false
+    private var mediaSession: MediaSessionCompat? = null
+    private var lastToggleAt = 0L
 
     private var playerState by mutableStateOf<ExoPlayer?>(null)
     private var errorState by mutableStateOf("")
@@ -78,6 +89,7 @@ class PlayerActivity : ComponentActivity() {
     private var playing by mutableStateOf(true)
     private var positionMs by mutableStateOf(0L)
     private var durationMs by mutableStateOf(0L)
+    private var seekFeedback by mutableStateOf<SeekFeedback?>(null)
 
     private lateinit var prefs: Prefs
     private lateinit var server: String
@@ -89,6 +101,7 @@ class PlayerActivity : ComponentActivity() {
 
     private val bg = CoroutineScope(Dispatchers.IO + Job())
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val seekHideRunnable = Runnable { seekFeedback = null }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -115,20 +128,23 @@ class PlayerActivity : ComponentActivity() {
             return
         }
 
+        setupMediaSession()
         startPlayer(url, preferSoftware = false)
 
         setContent {
             val currentPlayer = playerState
             val showControls = controlsVisible
             val err = errorState
+            val feedback = seekFeedback
             val playFocus = remember { FocusRequester() }
             LaunchedEffect(showControls) { if (showControls) playFocus.requestFocus() }
-            LaunchedEffect(showControls) {
-                if (!showControls) return@LaunchedEffect
+
+            // 持续轮询播放进度，快进进度条与控制条都能实时反映位置
+            LaunchedEffect(currentPlayer) {
                 while (isActive) {
                     positionMs = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
                     durationMs = player?.duration?.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
-                    delay(500)
+                    delay(350)
                 }
             }
 
@@ -157,6 +173,13 @@ class PlayerActivity : ComponentActivity() {
                         onPrev = { switchEpisode(-1) },
                         onNext = { switchEpisode(1) },
                         onClose = { hideControls(resume = true) }
+                    )
+                } else if (feedback != null && err.isBlank()) {
+                    // 快进/快退时只显示进度条，不弹出控制条
+                    SeekOverlay(
+                        feedback = feedback,
+                        positionMs = positionMs,
+                        durationMs = durationMs
                     )
                 }
 
@@ -208,43 +231,142 @@ class PlayerActivity : ComponentActivity() {
 
     /**
      * 遥控器按键规则：
-     * - 隐藏控制条时按暂停/播放键：暂停并弹出控制条；控制条打开时再按该键：恢复播放并关闭控制条
+     * - 隐藏控制条时按播放/暂停键：暂停并弹出控制条；控制条打开时再按该键：恢复播放并关闭控制条
      * - 控制条打开时按返回键：只关闭控制条，不退出播放；关闭后再按返回键才退出播放器
-     * - 控制条隐藏时按左/右键：立即快退/快进 10 秒，不弹出控制条
+     * - 控制条隐藏时按左/右键：立即快退/快进 10 秒，只显示进度条，不弹出控制条
      * - 控制条打开时按左/右键：交给焦点系统移动按钮焦点
+     *
+     * 兼容两类电视遥控器：一类把播放/暂停作为 KeyEvent 送入 Activity，
+     * 另一类通过系统媒体会话广播 ACTION_MEDIA_BUTTON（由 setupMediaSession 接管）。
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN && errorState.isBlank()) {
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_MEDIA_PAUSE,
-                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
-                KeyEvent.KEYCODE_MEDIA_PLAY -> {
-                    toggleControls()
-                    return true
+        if (errorState.isBlank()) {
+            val code = event.keyCode
+            if (code != KeyEvent.KEYCODE_DPAD_UP && code != KeyEvent.KEYCODE_DPAD_DOWN &&
+                code != KeyEvent.KEYCODE_DPAD_LEFT && code != KeyEvent.KEYCODE_DPAD_RIGHT &&
+                code != KeyEvent.KEYCODE_ENTER && code != KeyEvent.KEYCODE_DPAD_CENTER) {
+                Log.d(TAG, "KeyEvent keyCode=$code action=${event.action} repeat=${event.repeatCount}")
+            }
+            if (isToggleKey(code)) {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    handleMediaToggle()
+                } else if (event.action == KeyEvent.ACTION_UP &&
+                    SystemClock.elapsedRealtime() - lastToggleAt > 600L
+                ) {
+                    // 少数遥控器只发 ACTION_UP
+                    handleMediaToggle()
                 }
-                KeyEvent.KEYCODE_BACK -> {
-                    if (controlsVisible) {
-                        hideControls(resume = true)
-                    } else {
-                        reportNow()
-                        releasePlayer()
-                        finish()
-                    }
-                    return true
-                }
-                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    if (!controlsVisible) {
-                        seekBy(if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -10_000L else 10_000L)
+                return true
+            }
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                when (code) {
+                    KeyEvent.KEYCODE_BACK -> {
+                        if (controlsVisible) {
+                            hideControls(resume = true)
+                        } else {
+                            reportNow()
+                            releasePlayer()
+                            finish()
+                        }
                         return true
                     }
-                }
-                KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
-                    switchEpisode(if (event.keyCode == KeyEvent.KEYCODE_MEDIA_NEXT) 1 else -1)
-                    return true
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+                    KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                        if (!controlsVisible) {
+                            val back = code == KeyEvent.KEYCODE_DPAD_LEFT ||
+                                code == KeyEvent.KEYCODE_MEDIA_REWIND
+                            seekBy(if (back) -10_000L else 10_000L)
+                            return true
+                        }
+                    }
+                    KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                        switchEpisode(if (code == KeyEvent.KEYCODE_MEDIA_NEXT) 1 else -1)
+                        return true
+                    }
                 }
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun setupMediaSession() {
+        val session = MediaSessionCompat(this, "TVSrvPlayer")
+        session.setFlags(
+            MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS or
+                MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS
+        )
+        session.setMediaButtonReceiver(
+            PendingIntent.getBroadcast(
+                this, 0, Intent(Intent.ACTION_MEDIA_BUTTON),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+        )
+        session.setCallback(object : MediaSessionCompat.Callback() {
+            override fun onMediaButtonEvent(mediaButtonEvent: Intent): Boolean {
+                val key = mediaButtonEvent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
+                if (key == null) return super.onMediaButtonEvent(mediaButtonEvent)
+                Log.i(TAG, "MediaSession 媒体键 keyCode=${key.keyCode} action=${key.action}")
+                if (isToggleKey(key.keyCode)) {
+                    if (key.action == KeyEvent.ACTION_DOWN) handleMediaToggle()
+                    return true
+                }
+                if (key.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND ||
+                    key.keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
+                ) {
+                    if (key.action == KeyEvent.ACTION_DOWN) {
+                        seekBy(if (key.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) -10_000L else 10_000L)
+                    }
+                    return true
+                }
+                return super.onMediaButtonEvent(mediaButtonEvent)
+            }
+
+            override fun onPlay() = handleMediaToggle()
+            override fun onPause() = handleMediaToggle()
+        })
+        session.setPlaybackState(playbackState())
+        session.isActive = true
+        mediaSession = session
+    }
+
+    @Suppress("DEPRECATION")
+    private fun playbackState() = PlaybackStateCompat.Builder()
+        .setState(
+            if (playing) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED,
+            player?.currentPosition ?: 0L,
+            1f
+        )
+        .setActions(
+            PlaybackStateCompat.ACTION_PLAY or
+                PlaybackStateCompat.ACTION_PAUSE or
+                PlaybackStateCompat.ACTION_PLAY_PAUSE or
+                PlaybackStateCompat.ACTION_SEEK_TO or
+                PlaybackStateCompat.ACTION_REWIND or
+                PlaybackStateCompat.ACTION_FAST_FORWARD or
+                PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
+                PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
+        )
+        .build()
+
+    private fun isToggleKey(code: Int) = when (code) {
+        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+        KeyEvent.KEYCODE_MEDIA_PLAY,
+        KeyEvent.KEYCODE_MEDIA_PAUSE,
+        KeyEvent.KEYCODE_MEDIA_STOP,
+        KeyEvent.KEYCODE_HEADSETHOOK,
+        KeyEvent.KEYCODE_BUTTON_PLAY,
+        KeyEvent.KEYCODE_BUTTON_PAUSE -> true
+        else -> false
+    }
+
+    private fun handleMediaToggle() {
+        val now = SystemClock.elapsedRealtime()
+        // 媒体按钮广播与 KeyEvent 可能同时到达，做一次去抖
+        if (now - lastToggleAt < 350L) return
+        lastToggleAt = now
+        Log.i(TAG, "播放/暂停键 -> 切换控制条, 当前显示=$controlsVisible")
+        toggleControls()
     }
 
     private fun toggleControls() {
@@ -252,6 +374,8 @@ class PlayerActivity : ComponentActivity() {
             hideControls(resume = true)
         } else {
             player?.pause()
+            mainHandler.removeCallbacks(seekHideRunnable)
+            seekFeedback = null
             controlsVisible = true
         }
     }
@@ -269,11 +393,22 @@ class PlayerActivity : ComponentActivity() {
     private fun seekBy(deltaMs: Long) {
         val p = player ?: return
         val dur = p.duration
-        val target = (p.currentPosition + deltaMs).coerceAtLeast(0L).let {
+        val from = p.currentPosition.coerceAtLeast(0L)
+        val target = (from + deltaMs).coerceAtLeast(0L).let {
             if (dur != C.TIME_UNSET && dur > 0) it.coerceAtMost(dur) else it
         }
+        val actualDelta = target - from
         p.seekTo(target)
         positionMs = target
+        durationMs = if (dur != C.TIME_UNSET && dur > 0) dur else 0L
+        seekFeedback = SeekFeedback(
+            direction = if (deltaMs < 0) -1 else 1,
+            deltaMs = actualDelta,
+            fromMs = from,
+            toMs = target
+        )
+        mainHandler.removeCallbacks(seekHideRunnable)
+        mainHandler.postDelayed(seekHideRunnable, 1_500L)
         reportNow()
     }
 
@@ -285,6 +420,8 @@ class PlayerActivity : ComponentActivity() {
         episodeIndex = next
         baseRec = baseRec.copy(episodeLabel = episodeLabels.getOrNull(next) ?: "第${next + 1}集")
         controlsVisible = false
+        seekFeedback = null
+        mainHandler.removeCallbacks(seekHideRunnable)
         restartPlayer(url = episodeUrls[next], preferSoftware = usingSoftware, resume = 0L)
     }
 
@@ -331,6 +468,8 @@ class PlayerActivity : ComponentActivity() {
 
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         playing = isPlaying
+                        @Suppress("DEPRECATION")
+                        mediaSession?.setPlaybackState(playbackState())
                     }
 
                     override fun onVideoSizeChanged(size: VideoSize) {
@@ -391,6 +530,12 @@ class PlayerActivity : ComponentActivity() {
         player?.release()
         player = null
         playerState = null
+        @Suppress("DEPRECATION")
+        mediaSession?.let {
+            it.isActive = false
+            it.release()
+        }
+        mediaSession = null
     }
 
     override fun onStop() {
@@ -416,6 +561,68 @@ class PlayerActivity : ComponentActivity() {
                     n.contains("software", ignoreCase = true) || n.contains(".sw.", ignoreCase = true)
             }
             sw.ifEmpty { all }
+        }
+    }
+}
+
+private data class SeekFeedback(
+    val direction: Int,
+    val deltaMs: Long,
+    val fromMs: Long,
+    val toMs: Long
+)
+
+@Composable
+private fun BoxScope.SeekOverlay(
+    feedback: SeekFeedback,
+    positionMs: Long,
+    durationMs: Long
+) {
+    val pct = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    val fromPct = if (durationMs > 0) (feedback.fromMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    val segStart = minOf(fromPct, pct)
+    val segWidth = (maxOf(fromPct, pct) - segStart).coerceAtLeast(0.008f)
+    val label = when {
+        feedback.deltaMs == 0L -> if (feedback.direction < 0) "⏪ 已到片头" else "⏩ 已到片尾"
+        feedback.direction < 0 -> "⏪ 快退 ${feedback.deltaMs / 1000} 秒"
+        else -> "⏩ 快进 ${feedback.deltaMs / 1000} 秒"
+    }
+    Column(
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(bottom = 76.dp)
+            .width(640.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xE6101218))
+            .padding(horizontal = 28.dp, vertical = 18.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(label, color = Accent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "${formatTime(positionMs / 1000)} / ${formatTime(durationMs / 1000)}",
+                color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Medium
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(Surface)
+        ) {
+            Box(Modifier.fillMaxWidth(pct).height(10.dp).background(Accent))
+            Box(
+                Modifier
+                    .fillMaxWidth(segWidth)
+                    .height(10.dp)
+                    .offset(x = (segStart * 640).dp)
+                    .background(Color.White.copy(alpha = 0.55f))
+            )
         }
     }
 }

@@ -12,8 +12,8 @@ android {
         applicationId = "com.yangyuanlife.tvsrv.tv"
         minSdk = 24
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.1.1"
+        versionCode = 13
+        versionName = "1.1.2"
     }
 
     buildTypes {
@@ -53,6 +53,8 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
+    // 遥控器播放/暂停键通过 ACTION_MEDIA_BUTTON 投递到媒体会话
+    implementation("androidx.media:media:1.7.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }
