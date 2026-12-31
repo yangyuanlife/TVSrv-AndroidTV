@@ -6,14 +6,14 @@ plugins {
 
 android {
     namespace = "com.yangyuanlife.tvsrv.tv"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.yangyuanlife.tvsrv.tv"
         minSdk = 24
         targetSdk = 35
-        versionCode = 14
-        versionName = "1.1.3"
+        versionCode = 15
+        versionName = "1.2.0"
     }
 
     buildTypes {
@@ -51,8 +51,11 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.media3:media3-exoplayer:1.5.1")
-    implementation("androidx.media3:media3-ui:1.5.1")
+    implementation("androidx.media3:media3-exoplayer:1.11.1")
+    implementation("androidx.media3:media3-ui:1.11.1")
+    // 预置 FFmpeg 解码器（H.264/HEVC 10bit/AV1/VP9 + AC3/EAC3/DTS/TrueHD 等），
+    // 电视硬解不支持时自动回退软解
+    implementation("io.github.anilbeesetti:nextlib-media3ext:1.11.1-0.19.0")
     // 遥控器播放/暂停键通过 ACTION_MEDIA_BUTTON 投递到媒体会话
     implementation("androidx.media:media:1.7.0")
     implementation("io.coil-kt:coil-compose:2.7.0")

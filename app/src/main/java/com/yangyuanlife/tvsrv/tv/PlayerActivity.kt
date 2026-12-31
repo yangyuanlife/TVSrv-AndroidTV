@@ -55,9 +55,9 @@ import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.ui.PlayerView
 import androidx.media.session.MediaButtonReceiver
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import com.yangyuanlife.tvsrv.tv.ui.Accent
 import com.yangyuanlife.tvsrv.tv.ui.Bg
 import com.yangyuanlife.tvsrv.tv.ui.FocusCard
@@ -84,6 +84,9 @@ class PlayerActivity : ComponentActivity() {
     private var usingSoftware = false
     private var mediaSession: MediaSessionCompat? = null
     private var lastToggleAt = 0L
+    private var holdSeekActive = false
+    private var wasPlayingBeforeHoldSeek = true
+    private var lastHoldSeekAt = 0L
 
     private var playerState by mutableStateOf<ExoPlayer?>(null)
     private var errorState by mutableStateOf("")
@@ -104,6 +107,7 @@ class PlayerActivity : ComponentActivity() {
     private val bg = CoroutineScope(Dispatchers.IO + Job())
     private val mainHandler = Handler(Looper.getMainLooper())
     private val seekHideRunnable = Runnable { seekFeedback = null }
+    private val holdSeekEndRunnable = Runnable { endHoldSeek() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -205,7 +209,7 @@ class PlayerActivity : ComponentActivity() {
                             Spacer(Modifier.height(24.dp))
                             if (!usingSoftware) {
                                 PrimaryButton(
-                                    text = "切换系统软解重试",
+                                    text = "切换 FFmpeg 软解重试",
                                     onClick = { restartPlayer(preferSoftware = true) }
                                 )
                                 Spacer(Modifier.height(16.dp))
@@ -246,7 +250,8 @@ class PlayerActivity : ComponentActivity() {
      *   控制条打开时按 OK/确认键：交给焦点系统点击当前聚焦按钮（默认焦点在“播放”按钮，
      *   点击即恢复播放并收起控制条）
      * - 控制条打开时按返回键：只关闭控制条，不退出播放；关闭后再按返回键才退出播放器
-     * - 控制条隐藏时按左/右键：立即快退/快进 10 秒，只显示进度条，不弹出控制条
+     * - 控制条隐藏时按左/右键：立即快退/快进 10 秒；按住不放持续快退/快进并暂停播放，
+     *   松开按键后才继续播放；只显示进度条，不弹出控制条
      * - 控制条打开时按左/右键：交给焦点系统移动按钮焦点
      *
      * 兼容三类电视遥控器：媒体键作为 KeyEvent 送入 Activity、
@@ -278,6 +283,15 @@ class PlayerActivity : ComponentActivity() {
                 }
                 return true
             }
+            if (isSeekKey(code) && !controlsVisible) {
+                val back = code == KeyEvent.KEYCODE_DPAD_LEFT ||
+                    code == KeyEvent.KEYCODE_MEDIA_REWIND
+                when (event.action) {
+                    KeyEvent.ACTION_DOWN -> beginOrContinueSeek(back)
+                    KeyEvent.ACTION_UP, KeyEvent.ACTION_MULTIPLE -> endHoldSeek()
+                }
+                return true
+            }
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 when (code) {
                     KeyEvent.KEYCODE_BACK -> {
@@ -289,15 +303,6 @@ class PlayerActivity : ComponentActivity() {
                             finish()
                         }
                         return true
-                    }
-                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
-                    KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                        if (!controlsVisible) {
-                            val back = code == KeyEvent.KEYCODE_DPAD_LEFT ||
-                                code == KeyEvent.KEYCODE_MEDIA_REWIND
-                            seekBy(if (back) -10_000L else 10_000L)
-                            return true
-                        }
                     }
                     KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
                         switchEpisode(if (code == KeyEvent.KEYCODE_MEDIA_NEXT) 1 else -1)
@@ -337,11 +342,14 @@ class PlayerActivity : ComponentActivity() {
                     if (key.action == KeyEvent.ACTION_DOWN) handleMediaToggle()
                     return true
                 }
-                if (key.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND ||
-                    key.keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
-                ) {
-                    if (key.action == KeyEvent.ACTION_DOWN) {
-                        seekBy(if (key.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) -10_000L else 10_000L)
+                if (isSeekKey(key.keyCode)) {
+                    if (!controlsVisible) {
+                        val back = key.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND ||
+                            key.keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                        when (key.action) {
+                            KeyEvent.ACTION_DOWN -> beginOrContinueSeek(back)
+                            KeyEvent.ACTION_UP, KeyEvent.ACTION_MULTIPLE -> endHoldSeek()
+                        }
                     }
                     return true
                 }
@@ -387,6 +395,47 @@ class PlayerActivity : ComponentActivity() {
     private fun isCenterKey(code: Int) =
         code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
 
+    private fun isSeekKey(code: Int) = when (code) {
+        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND,
+        KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> true
+        else -> false
+    }
+
+    /** 按下或长按快退/快进：先暂停播放，按住期间持续按 10 秒步进，松手才恢复播放 */
+    private fun beginOrContinueSeek(back: Boolean) {
+        val p = player ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (!holdSeekActive) {
+            holdSeekActive = true
+            wasPlayingBeforeHoldSeek = p.playWhenReady
+            p.playWhenReady = false
+        } else if (now - lastHoldSeekAt < 180L) {
+            // 遥控器长按 repeat 很密，节流避免 seek 过猛导致卡顿
+            mainHandler.removeCallbacks(holdSeekEndRunnable)
+            mainHandler.postDelayed(holdSeekEndRunnable, 700L)
+            return
+        }
+        lastHoldSeekAt = now
+        seekBy(if (back) -10_000L else 10_000L, report = false)
+        mainHandler.removeCallbacks(holdSeekEndRunnable)
+        mainHandler.postDelayed(holdSeekEndRunnable, 700L)
+        mainHandler.removeCallbacks(seekHideRunnable)
+        mainHandler.postDelayed(seekHideRunnable, 2_500L)
+    }
+
+    /** 松开快退/快进键：保存进度并恢复播放，进度条再停留片刻 */
+    private fun endHoldSeek() {
+        if (!holdSeekActive) return
+        holdSeekActive = false
+        mainHandler.removeCallbacks(holdSeekEndRunnable)
+        reportNow()
+        if (wasPlayingBeforeHoldSeek && player?.playbackState == Player.STATE_READY) {
+            player?.playWhenReady = true
+        }
+        mainHandler.removeCallbacks(seekHideRunnable)
+        mainHandler.postDelayed(seekHideRunnable, 2_000L)
+    }
+
     private fun handleMediaToggle() {
         val now = SystemClock.elapsedRealtime()
         // 媒体按钮广播与 KeyEvent 可能同时到达，做一次去抖
@@ -412,12 +461,7 @@ class PlayerActivity : ComponentActivity() {
         if (resume && player?.playbackState == Player.STATE_READY) player?.playWhenReady = true
     }
 
-    private fun togglePlay() {
-        val p = player ?: return
-        p.playWhenReady = !p.playWhenReady
-    }
-
-    private fun seekBy(deltaMs: Long) {
+    private fun seekBy(deltaMs: Long, report: Boolean = true) {
         val p = player ?: return
         val dur = p.duration
         val from = p.currentPosition.coerceAtLeast(0L)
@@ -435,8 +479,8 @@ class PlayerActivity : ComponentActivity() {
             toMs = target
         )
         mainHandler.removeCallbacks(seekHideRunnable)
-        mainHandler.postDelayed(seekHideRunnable, 1_500L)
-        reportNow()
+        mainHandler.postDelayed(seekHideRunnable, 2_500L)
+        if (report) reportNow()
     }
 
     private fun switchEpisode(delta: Int) {
@@ -454,13 +498,14 @@ class PlayerActivity : ComponentActivity() {
 
     private fun startPlayer(url: String, preferSoftware: Boolean) {
         usingSoftware = preferSoftware
-        val renderersFactory = DefaultRenderersFactory(this)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-            // 硬件解码失败时自动回退到系统软件解码器
+        // 预置 NextLib FFmpeg 解码器：默认硬件解码优先，不支持/失败自动回退 FFmpeg 软解；
+        // preferSoftware=true 时让 FFmpeg 排在 MediaCodec 之前（HEVC 10bit / AV1 / DTS / AC3 等）
+        val renderersFactory: DefaultRenderersFactory = NextRenderersFactory(this)
+            .setExtensionRendererMode(
+                if (preferSoftware) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+                else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+            )
             .setEnableDecoderFallback(true)
-        if (preferSoftware) {
-            renderersFactory.setMediaCodecSelector(SOFTWARE_CODECS)
-        }
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(8_000, 24_000, 1_000, 2_000)
             .build()
@@ -506,7 +551,12 @@ class PlayerActivity : ComponentActivity() {
 
                     override fun onPlayerError(error: PlaybackException) {
                         Log.e(TAG, "播放错误 ${error.errorCodeName}: ${error.message}", error)
-                        errorState = "播放失败：${error.errorCodeName}\n${error.message.orEmpty()}"
+                        if (!usingSoftware && !released) {
+                            Log.w(TAG, "解码失败，自动切换 FFmpeg 软解重试")
+                            restartPlayer(preferSoftware = true)
+                        } else {
+                            errorState = "播放失败：${error.errorCodeName}\n${error.message.orEmpty()}"
+                        }
                     }
                 })
                 prepare()
@@ -553,6 +603,7 @@ class PlayerActivity : ComponentActivity() {
     private fun releasePlayer() {
         if (released) return
         released = true
+        holdSeekActive = false
         mainHandler.removeCallbacksAndMessages(null)
         player?.release()
         player = null
@@ -578,17 +629,6 @@ class PlayerActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "TVSrvPlayer"
-
-        // 只保留系统软件解码器（OMX.google / c2.android 等），绕开电视有缺陷的硬件解码
-        private val SOFTWARE_CODECS = MediaCodecSelector { mime, secure, tunneling ->
-            val all = MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
-            val sw = all.filter { info ->
-                val n = info.name
-                n.startsWith("OMX.google.") || n.startsWith("c2.android.") ||
-                    n.contains("software", ignoreCase = true) || n.contains(".sw.", ignoreCase = true)
-            }
-            sw.ifEmpty { all }
-        }
     }
 }
 
@@ -620,39 +660,39 @@ private fun BoxScope.SeekOverlay(
     Column(
         modifier = Modifier
             .align(Alignment.BottomCenter)
-            .padding(bottom = 36.dp)
-            .width(440.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .padding(bottom = 44.dp)
+            .width(680.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, style = halo)
+            Text(label, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, style = halo)
             Text(
                 "${formatTime(positionMs / 1000)} / ${formatTime(durationMs / 1000)}",
-                color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp,
+                color = Color.White.copy(alpha = 0.9f), fontSize = 15.sp,
                 fontWeight = FontWeight.Medium, style = halo
             )
         }
-        // 4dp 细长半透明白色进度条：底轨 + 已播 + 本次跳转高亮，几乎不遮挡画面
+        // 6dp 半透明白色进度条：底轨 + 已播 + 本次跳转高亮，无黑底、不挡画面
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
                 .background(Color.White.copy(alpha = 0.28f))
         ) {
             Row(Modifier.fillMaxWidth()) {
                 if (pct > 0f) {
-                    Box(Modifier.weight(pct).height(4.dp).background(Color.White.copy(alpha = 0.85f)))
+                    Box(Modifier.weight(pct).height(6.dp).background(Color.White.copy(alpha = 0.85f)))
                 }
                 if (pct < 1f) Spacer(Modifier.weight(1f - pct))
             }
             Row(Modifier.fillMaxWidth()) {
                 if (segStart > 0f) Spacer(Modifier.weight(segStart))
-                Box(Modifier.weight(segWidth).height(4.dp).background(Color.White))
+                Box(Modifier.weight(segWidth).height(6.dp).background(Color.White))
                 if (segEnd < 1f) Spacer(Modifier.weight(1f - segEnd))
             }
         }
@@ -748,7 +788,7 @@ private fun BoxScope.ControlBar(
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            "按暂停键或中间 OK 键打开控制条 · 返回键关闭 · 左右键快退/快进 10 秒",
+            "按暂停键或中间 OK 键打开控制条 · 返回键关闭 · 按住左右键持续快退/快进，松手继续播放",
             color = TextMuted, fontSize = 13.sp
         )
     }
