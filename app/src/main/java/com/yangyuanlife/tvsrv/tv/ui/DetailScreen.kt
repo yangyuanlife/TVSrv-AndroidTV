@@ -44,6 +44,8 @@ import com.yangyuanlife.tvsrv.tv.Series
 fun DetailScreen(
     series: Series,
     history: List<Progress>,
+    rating: Int = 0,
+    onRate: (Int) -> Unit = {},
     onBack: () -> Unit,
     onPlay: (Series, Episode, Double) -> Unit
 ) {
@@ -164,6 +166,26 @@ fun DetailScreen(
                                     color = TextMuted, fontSize = 16.sp
                                 )
                             }
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("我的评分", color = Accent, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.width(14.dp))
+                            (1..5).forEach { n ->
+                                FocusCard(
+                                    onClick = { onRate(if (rating == n) 0 else n) },
+                                    modifier = Modifier.width(48.dp).height(44.dp),
+                                    rounded = 6.dp
+                                ) {
+                                    Text("★", color = if (n <= rating) Accent else TextMuted, fontSize = 24.sp)
+                                }
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (rating > 0) "$rating 分 · 再点同一颗星取消" else "未评分 · 点星星打分",
+                                color = TextMuted, fontSize = 14.sp
+                            )
                         }
                     }
                 }

@@ -3,26 +3,35 @@ package com.yangyuanlife.tvsrv.tv
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.view.LayoutInflater
 import android.util.Log
+import android.view.KeyEvent
+import android.view.LayoutInflater
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -42,8 +51,10 @@ import com.yangyuanlife.tvsrv.tv.ui.Accent
 import com.yangyuanlife.tvsrv.tv.ui.Bg
 import com.yangyuanlife.tvsrv.tv.ui.FocusCard
 import com.yangyuanlife.tvsrv.tv.ui.PrimaryButton
+import com.yangyuanlife.tvsrv.tv.ui.Surface
 import com.yangyuanlife.tvsrv.tv.ui.TextMain
 import com.yangyuanlife.tvsrv.tv.ui.TextMuted
+import com.yangyuanlife.tvsrv.tv.ui.formatTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -60,12 +71,22 @@ class PlayerActivity : ComponentActivity() {
     private var videoWidth = 0
     private var autoSoftTried = false
     private var usingSoftware = false
+
     private var playerState by mutableStateOf<ExoPlayer?>(null)
     private var errorState by mutableStateOf("")
+    private var controlsVisible by mutableStateOf(false)
+    private var playing by mutableStateOf(true)
+    private var positionMs by mutableStateOf(0L)
+    private var durationMs by mutableStateOf(0L)
+
     private lateinit var prefs: Prefs
     private lateinit var server: String
     private lateinit var username: String
     private lateinit var baseRec: Progress
+    private var episodeLabels: List<String> = emptyList()
+    private var episodeUrls: List<String> = emptyList()
+    private var episodeIndex = 0
+
     private val bg = CoroutineScope(Dispatchers.IO + Job())
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -76,13 +97,17 @@ class PlayerActivity : ComponentActivity() {
         server = i.getStringExtra("server").orEmpty()
         username = i.getStringExtra("username").orEmpty()
         resumeMs = i.getLongExtra("resumeMs", 0L).coerceAtLeast(0L)
+        episodeLabels = i.getStringArrayListExtra("episodeLabels").orEmpty()
+        episodeUrls = i.getStringArrayListExtra("episodeUrls").orEmpty()
+        episodeIndex = i.getIntExtra("episodeIndex", 0).coerceIn(0, episodeUrls.lastIndex.coerceAtLeast(0))
 
         prefs = Prefs(this)
         baseRec = Progress(
             categoryId = i.getStringExtra("categoryId").orEmpty(),
             seriesId = i.getStringExtra("seriesId").orEmpty(),
             seriesName = i.getStringExtra("seriesName").orEmpty(),
-            episodeLabel = i.getStringExtra("episodeLabel").orEmpty()
+            episodeLabel = episodeLabels.getOrNull(episodeIndex)
+                ?: i.getStringExtra("episodeLabel").orEmpty()
         )
 
         if (url.isBlank() || server.isBlank()) {
@@ -94,19 +119,46 @@ class PlayerActivity : ComponentActivity() {
 
         setContent {
             val currentPlayer = playerState
+            val showControls = controlsVisible
+            val err = errorState
+            val playFocus = remember { FocusRequester() }
+            LaunchedEffect(showControls) { if (showControls) playFocus.requestFocus() }
+            LaunchedEffect(showControls) {
+                if (!showControls) return@LaunchedEffect
+                while (isActive) {
+                    positionMs = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+                    durationMs = player?.duration?.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
+                    delay(500)
+                }
+            }
+
             Box(modifier = Modifier.fillMaxSize().background(Bg)) {
                 AndroidView(
                     factory = { ctx ->
                         // 通过 XML 的 surface_type=texture_view 绕开部分 Android TV 的 SurfaceView 黑屏
-                        (LayoutInflater.from(ctx).inflate(R.layout.player_view, null) as PlayerView).apply {
-                            controllerShowTimeoutMs = 3500
-                        }
+                        LayoutInflater.from(ctx).inflate(R.layout.player_view, null) as PlayerView
                     },
                     update = { view -> view.setPlayer(currentPlayer) },
                     modifier = Modifier.fillMaxSize()
                 )
 
-                val err = errorState
+                if (showControls && err.isBlank()) {
+                    ControlBar(
+                        title = baseRec.seriesName,
+                        episodeLabel = baseRec.episodeLabel,
+                        playing = playing,
+                        positionMs = positionMs,
+                        durationMs = durationMs,
+                        canPrev = episodeIndex > 0,
+                        canNext = episodeIndex < episodeUrls.lastIndex,
+                        playFocus = playFocus,
+                        onTogglePlay = { togglePlay() },
+                        onPrev = { switchEpisode(-1) },
+                        onNext = { switchEpisode(1) },
+                        onClose = { hideControls(resume = true) }
+                    )
+                }
+
                 if (err.isNotBlank()) {
                     Box(
                         modifier = Modifier.fillMaxSize().background(Color(0xDD0B0D12)),
@@ -118,10 +170,10 @@ class PlayerActivity : ComponentActivity() {
                             Text(err, color = TextMuted, fontSize = 16.sp, maxLines = 4)
                             Spacer(Modifier.height(24.dp))
                             if (!usingSoftware) {
-                                    PrimaryButton(
-                                        text = "切换系统软解重试",
-                                        onClick = { restartPlayer(preferSoftware = true) }
-                                    )
+                                PrimaryButton(
+                                    text = "切换系统软解重试",
+                                    onClick = { restartPlayer(preferSoftware = true) }
+                                )
                                 Spacer(Modifier.height(16.dp))
                             }
                             FocusCard(
@@ -136,7 +188,8 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
 
-            BackHandler {
+            // 错误态下把返回键交给系统退出；正常播放时的返回键由 dispatchKeyEvent 处理
+            BackHandler(enabled = err.isNotBlank()) {
                 reportNow()
                 releasePlayer()
                 finish()
@@ -144,14 +197,94 @@ class PlayerActivity : ComponentActivity() {
             LaunchedEffect(Unit) {
                 while (isActive) {
                     delay(1_000)
-                    val p = player ?: break
-                    val pos = p.currentPosition.coerceAtLeast(0L)
-                    if (pos - lastReportMs >= 5_000) {
-                        reportNow()
-                    }
+                    if (player == null) break
+                    val pos = player!!.currentPosition.coerceAtLeast(0L)
+                    if (pos - lastReportMs >= 5_000) reportNow()
                 }
             }
         }
+    }
+
+    /**
+     * 遥控器按键规则：
+     * - 隐藏控制条时按暂停/播放键：暂停并弹出控制条；控制条打开时再按该键：恢复播放并关闭控制条
+     * - 控制条打开时按返回键：只关闭控制条，不退出播放；关闭后再按返回键才退出播放器
+     * - 控制条隐藏时按左/右键：立即快退/快进 10 秒，不弹出控制条
+     * - 控制条打开时按左/右键：交给焦点系统移动按钮焦点
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && errorState.isBlank()) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_MEDIA_PAUSE,
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                    toggleControls()
+                    return true
+                }
+                KeyEvent.KEYCODE_BACK -> {
+                    if (controlsVisible) {
+                        hideControls(resume = true)
+                    } else {
+                        reportNow()
+                        releasePlayer()
+                        finish()
+                    }
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (!controlsVisible) {
+                        seekBy(if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -10_000L else 10_000L)
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                    switchEpisode(if (event.keyCode == KeyEvent.KEYCODE_MEDIA_NEXT) 1 else -1)
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun toggleControls() {
+        if (controlsVisible) {
+            hideControls(resume = true)
+        } else {
+            player?.pause()
+            controlsVisible = true
+        }
+    }
+
+    private fun hideControls(resume: Boolean) {
+        controlsVisible = false
+        if (resume && player?.playbackState == Player.STATE_READY) player?.playWhenReady = true
+    }
+
+    private fun togglePlay() {
+        val p = player ?: return
+        p.playWhenReady = !p.playWhenReady
+    }
+
+    private fun seekBy(deltaMs: Long) {
+        val p = player ?: return
+        val dur = p.duration
+        val target = (p.currentPosition + deltaMs).coerceAtLeast(0L).let {
+            if (dur != C.TIME_UNSET && dur > 0) it.coerceAtMost(dur) else it
+        }
+        p.seekTo(target)
+        positionMs = target
+        reportNow()
+    }
+
+    private fun switchEpisode(delta: Int) {
+        if (episodeUrls.size <= 1) return
+        val next = (episodeIndex + delta).coerceIn(0, episodeUrls.lastIndex)
+        if (next == episodeIndex) return
+        reportNow() // 先保存当前剧集的进度，再切换 baseRec
+        episodeIndex = next
+        baseRec = baseRec.copy(episodeLabel = episodeLabels.getOrNull(next) ?: "第${next + 1}集")
+        controlsVisible = false
+        restartPlayer(url = episodeUrls[next], preferSoftware = usingSoftware, resume = 0L)
     }
 
     private fun startPlayer(url: String, preferSoftware: Boolean) {
@@ -190,7 +323,13 @@ class PlayerActivity : ComponentActivity() {
                                     }
                                 }, 4_000)
                             }
+                        } else if (playbackState == Player.STATE_ENDED && episodeIndex < episodeUrls.lastIndex) {
+                            mainHandler.post { if (!released) switchEpisode(1) }
                         }
+                    }
+
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        playing = isPlaying
                     }
 
                     override fun onVideoSizeChanged(size: VideoSize) {
@@ -210,9 +349,12 @@ class PlayerActivity : ComponentActivity() {
         lastReportMs = resumeMs
     }
 
-    private fun restartPlayer(preferSoftware: Boolean) {
-        val pos = player?.currentPosition ?: 0L
-        val url = intent.getStringExtra("url").orEmpty()
+    private fun restartPlayer(
+        preferSoftware: Boolean,
+        url: String = intent.getStringExtra("url").orEmpty(),
+        resume: Long = -1L
+    ) {
+        val pos = if (resume >= 0) resume else (player?.currentPosition ?: 0L)
         errorState = ""
         player?.release()
         player = null
@@ -220,6 +362,7 @@ class PlayerActivity : ComponentActivity() {
         resumeMs = pos.coerceAtLeast(0L)
         resumeDone = false
         videoWidth = 0
+        autoSoftTried = false
         startPlayer(url, preferSoftware)
     }
 
@@ -273,5 +416,95 @@ class PlayerActivity : ComponentActivity() {
             }
             sw.ifEmpty { all }
         }
+    }
+}
+
+@Composable
+private fun BoxScope.ControlBar(
+    title: String,
+    episodeLabel: String,
+    playing: Boolean,
+    positionMs: Long,
+    durationMs: Long,
+    canPrev: Boolean,
+    canNext: Boolean,
+    playFocus: FocusRequester,
+    onTogglePlay: () -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onClose: () -> Unit
+) {
+    val pct = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    Column(
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .background(Color(0xE6101218))
+            .padding(horizontal = 48.dp, vertical = 22.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                "$title  ·  $episodeLabel",
+                color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1
+            )
+            Text(
+                "${formatTime(positionMs / 1000)} / ${formatTime(durationMs / 1000)}",
+                color = TextMuted, fontSize = 15.sp
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .background(Surface)
+        ) {
+            Box(Modifier.fillMaxWidth(pct).height(6.dp).background(Accent))
+        }
+        Spacer(Modifier.height(18.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FocusCard(
+                onClick = onPrev,
+                modifier = Modifier.width(150.dp).height(52.dp),
+                rounded = 8.dp
+            ) {
+                Text("⏮ 上一集", color = if (canPrev) TextMain else TextMuted, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.width(18.dp))
+            PrimaryButton(
+                text = if (playing) "⏸ 暂停" else "▶ 播放",
+                onClick = onTogglePlay,
+                modifier = Modifier.focusRequester(playFocus)
+            )
+            Spacer(Modifier.width(18.dp))
+            FocusCard(
+                onClick = onNext,
+                modifier = Modifier.width(150.dp).height(52.dp),
+                rounded = 8.dp
+            ) {
+                Text("⏭ 下一集", color = if (canNext) TextMain else TextMuted, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.width(18.dp))
+            FocusCard(
+                onClick = onClose,
+                modifier = Modifier.width(140.dp).height(52.dp),
+                rounded = 8.dp
+            ) {
+                Text("✕ 关闭控制条", color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "按暂停键打开控制条 · 有控制条时按返回键关闭 · 关闭后左右键直接快退/快进 10 秒",
+            color = TextMuted, fontSize = 13.sp
+        )
     }
 }

@@ -19,11 +19,20 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -48,23 +57,30 @@ fun HomeScreen(
     error: String,
     switchLabel: String = "切换账号",
     selectedCategory: Category? = null,
+    ratings: Map<String, Int> = emptyMap(),
+    sortMode: String = "default",
     onSelectCategory: (Category?) -> Unit,
     onOpenSeries: (Series) -> Unit,
     onOpenHistory: () -> Unit,
     onOpenSearch: () -> Unit,
+    onSortModeChange: (String) -> Unit,
     onRetry: () -> Unit,
     onSwitchAccount: () -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxSize().background(Bg)) {
-        TopBar(
-            username = account.username,
-            category = selectedCategory,
-            switchLabel = switchLabel,
-            onBack = { onSelectCategory(null) },
-            onOpenHistory = onOpenHistory,
-            onOpenSearch = onOpenSearch,
-            onSwitchAccount = onSwitchAccount
-        )
+    var showSortMenu by remember { mutableStateOf(false) }
+    Box(modifier = Modifier.fillMaxSize().background(Bg)) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            TopBar(
+                username = account.username,
+                category = selectedCategory,
+                switchLabel = switchLabel,
+                sortMode = sortMode,
+                onBack = { onSelectCategory(null) },
+                onOpenHistory = onOpenHistory,
+                onOpenSearch = onOpenSearch,
+                onOpenSort = { showSortMenu = true },
+                onSwitchAccount = onSwitchAccount
+            )
 
         if (loading) {
             LoadingBox("正在读取剧集库…")
@@ -84,7 +100,19 @@ fun HomeScreen(
 
         val cat = selectedCategory
         if (cat != null) {
-            val catSeries = allSeries.filter { it.categoryId == cat.id }
+            val catSeries = allSeries.filter { it.categoryId == cat.id }.let { list ->
+                when (sortMode) {
+                    "rating" -> list.sortedWith(
+                        compareByDescending<Series> { ratings[it.id] ?: 0 }
+                            .thenByDescending { it.updatedAt }
+                            .thenBy { it.name }
+                    )
+                    "recent" -> list.sortedByDescending {
+                        if (it.updatedAt > 0) it.updatedAt else (it.year.toIntOrNull() ?: 0).toLong()
+                    }
+                    else -> list
+                }
+            }
             if (catSeries.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("该分类下暂无剧集", color = TextMuted, fontSize = 18.sp)
@@ -98,7 +126,11 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     items(catSeries, key = { it.id }) { series ->
-                        PosterTile(series = series, onClick = { onOpenSeries(series) })
+                        PosterTile(
+                            series = series,
+                            rating = ratings[series.id] ?: 0,
+                            onClick = { onOpenSeries(series) }
+                        )
                     }
                 }
             }
@@ -147,6 +179,17 @@ fun HomeScreen(
                 }
             }
         }
+        }
+        if (showSortMenu) {
+            SortMenu(
+                current = sortMode,
+                onSelect = { mode ->
+                    onSortModeChange(mode)
+                    showSortMenu = false
+                },
+                onDismiss = { showSortMenu = false }
+            )
+        }
     }
 }
 
@@ -155,9 +198,11 @@ private fun TopBar(
     username: String,
     category: Category?,
     switchLabel: String,
+    sortMode: String,
     onBack: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenSort: () -> Unit,
     onSwitchAccount: () -> Unit
 ) {
     Row(
@@ -168,39 +213,106 @@ private fun TopBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (category != null) {
-                FocusCard(onClick = onBack, modifier = Modifier.width(140.dp).height(46.dp), rounded = 8.dp) {
-                    Text("← 返回", color = Accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (category != null) {
+                    FocusCard(onClick = onBack, modifier = Modifier.width(140.dp).height(46.dp), rounded = 8.dp) {
+                        Text("← 返回", color = Accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.width(20.dp))
+                    Text(category.name, color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.width(12.dp))
+                    Text("${category.seriesCount} 部剧 · ${category.episodeCount} 选集", color = TextMuted, fontSize = 14.sp)
+                } else {
+                    Text(
+                        "TVSrv",
+                        color = Accent,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Black
+                    )
+                    Spacer(Modifier.width(20.dp))
+                    Text("家庭影视库", color = TextMuted, fontSize = 15.sp)
                 }
-                Spacer(Modifier.width(20.dp))
-                Text(category.name, color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("当前账号：$username", color = TextMuted, fontSize = 15.sp)
+                Spacer(Modifier.width(16.dp))
+                if (category != null) {
+                    val sortText = when (sortMode) {
+                        "rating" -> "排序·高分"
+                        "recent" -> "排序·最新"
+                        else -> "排序·默认"
+                    }
+                    FocusCard(
+                        onClick = onOpenSort,
+                        modifier = Modifier.width(126.dp).height(44.dp),
+                        rounded = 8.dp
+                    ) {
+                        Text(sortText, color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                }
+                FocusCard(onClick = onOpenSearch, modifier = Modifier.width(106.dp).height(44.dp), rounded = 8.dp) {
+                    Text("🔍 搜索", color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
                 Spacer(Modifier.width(12.dp))
-                Text("${category.seriesCount} 部剧 · ${category.episodeCount} 选集", color = TextMuted, fontSize = 14.sp)
-            } else {
-                Text(
-                    "TVSrv",
-                    color = Accent,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Black
-                )
-                Spacer(Modifier.width(20.dp))
-                Text("家庭影视库", color = TextMuted, fontSize = 15.sp)
+                FocusCard(onClick = onOpenHistory, modifier = Modifier.width(120.dp).height(44.dp), rounded = 8.dp) {
+                    Text("历史记录", color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.width(12.dp))
+                FocusCard(onClick = onSwitchAccount, modifier = Modifier.width(120.dp).height(44.dp), rounded = 8.dp) {
+                    Text(switchLabel, color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
             }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("当前账号：$username", color = TextMuted, fontSize = 15.sp)
-            Spacer(Modifier.width(16.dp))
-            FocusCard(onClick = onOpenSearch, modifier = Modifier.width(106.dp).height(44.dp), rounded = 8.dp) {
-                Text("🔍 搜索", color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun SortMenu(current: String, onSelect: (String) -> Unit, onDismiss: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Box(
+        modifier = Modifier.fillMaxSize().background(Color(0xCC0B0D12)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(Surface)
+                .padding(28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("剧集排序方式", color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(18.dp))
+            val options = listOf(
+                "default" to "默认顺序",
+                "rating" to "高分优先",
+                "recent" to "最新优先"
+            )
+            options.forEach { (mode, label) ->
+                FocusCard(
+                    onClick = { onSelect(mode) },
+                    modifier = Modifier
+                        .let { m -> if (mode == current) m.focusRequester(focus) else m }
+                        .width(240.dp)
+                        .height(54.dp),
+                    rounded = 8.dp
+                ) {
+                    Text(
+                        if (mode == current) "● $label" else label,
+                        color = if (mode == current) Accent else TextMain,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
             }
-            Spacer(Modifier.width(12.dp))
-            FocusCard(onClick = onOpenHistory, modifier = Modifier.width(120.dp).height(44.dp), rounded = 8.dp) {
-                Text("历史记录", color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.width(12.dp))
-            FocusCard(onClick = onSwitchAccount, modifier = Modifier.width(120.dp).height(44.dp), rounded = 8.dp) {
-                Text(switchLabel, color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            FocusCard(
+                onClick = onDismiss,
+                modifier = Modifier.width(160.dp).height(44.dp),
+                rounded = 8.dp
+            ) {
+                Text("取消", color = TextMuted, fontSize = 15.sp)
             }
         }
     }
@@ -275,7 +387,12 @@ private fun ContinueCard(rec: Progress, onClick: () -> Unit) {
 }
 
 @Composable
-fun PosterTile(series: Series, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun PosterTile(
+    series: Series,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    rating: Int = 0
+) {
     FocusCard(onClick = onClick, modifier = modifier.width(168.dp)) {
         Column {
             Box(
@@ -297,6 +414,18 @@ fun PosterTile(series: Series, onClick: () -> Unit, modifier: Modifier = Modifie
                     )
                 } else {
                     Text("🎬", fontSize = 42.sp, color = TextMuted)
+                }
+                if (rating > 0) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xDD0B0D12))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text("★ $rating", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
             Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {

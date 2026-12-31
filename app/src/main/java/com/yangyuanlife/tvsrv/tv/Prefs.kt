@@ -157,4 +157,34 @@ class Prefs(context: Context) {
         }
         sp.edit().putString(historyKey(server, username), arr.toString()).apply()
     }
+
+    // ---- 本地评分与排序（按服务端+账号隔离，只存本机） ----
+    private fun ratingsKey(server: String, username: String) = "ratings|$server|$username"
+
+    fun ratings(server: String, username: String): Map<String, Int> {
+        val raw = sp.getString(ratingsKey(server, username), "{}").orEmpty()
+        return try {
+            val obj = JSONObject(raw)
+            (0 until obj.length()).associate { i ->
+                val key = obj.names()?.getString(i).orEmpty()
+                key to obj.optInt(key, 0)
+            }.filterValues { it in 1..5 }
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun saveRating(server: String, username: String, seriesId: String, stars: Int) {
+        if (seriesId.isBlank()) return
+        val obj = JSONObject(sp.getString(ratingsKey(server, username), "{}").orEmpty())
+        if (stars in 1..5) obj.put(seriesId, stars) else obj.remove(seriesId)
+        sp.edit().putString(ratingsKey(server, username), obj.toString()).apply()
+    }
+
+    fun sortMode(server: String, username: String): String =
+        sp.getString("sort|$server|$username", "default").orEmpty().ifBlank { "default" }
+
+    fun saveSortMode(server: String, username: String, mode: String) {
+        sp.edit().putString("sort|$server|$username", mode).apply()
+    }
 }

@@ -55,6 +55,8 @@ private fun App(prefs: Prefs) {
     var categories by remember { mutableStateOf<List<Category>>(emptyList()) }
     var allSeries by remember { mutableStateOf<List<Series>>(emptyList()) }
     var history by remember { mutableStateOf<List<Progress>>(emptyList()) }
+    var ratings by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var sortMode by remember { mutableStateOf("default") }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
     var refreshKey by remember { mutableStateOf(0) }
@@ -88,8 +90,10 @@ private fun App(prefs: Prefs) {
         } finally {
             loading = false
         }
-        // 历史记录只读本机，不请求服务端
+        // 历史记录与评分只读本机，不请求服务端
         history = prefs.history(acc.server, acc.username)
+        ratings = prefs.ratings(acc.server, acc.username)
+        sortMode = prefs.sortMode(acc.server, acc.username)
     }
 
     // 遥控器返回键统一处理：先退子页面，到首页/登录页时弹窗确认是否退出 App
@@ -121,6 +125,11 @@ private fun App(prefs: Prefs) {
                 DetailScreen(
                     series = series,
                     history = history,
+                    rating = ratings[series.id] ?: 0,
+                    onRate = { stars ->
+                        prefs.saveRating(current.server, current.username, series.id, stars)
+                        ratings = prefs.ratings(current.server, current.username)
+                    },
                     onBack = { selectedSeries = null },
                     onPlay = { s, ep, resumeSec ->
                         val intent = Intent(ctx, PlayerActivity::class.java).apply {
@@ -132,6 +141,9 @@ private fun App(prefs: Prefs) {
                             putExtra("categoryId", s.categoryId)
                             putExtra("episodeLabel", ep.label)
                             putExtra("resumeMs", (resumeSec * 1000).toLong())
+                            putStringArrayListExtra("episodeLabels", ArrayList(s.episodes.map { it.label }))
+                            putStringArrayListExtra("episodeUrls", ArrayList(s.episodes.map { it.url }))
+                            putExtra("episodeIndex", s.episodes.indexOfFirst { it.url == ep.url }.coerceAtLeast(0))
                         }
                         ctx.startActivity(intent)
                     }
@@ -168,10 +180,16 @@ private fun App(prefs: Prefs) {
                     error = error,
                     switchLabel = if (hasSavedPassword) "切换账号" else "退出登录",
                     selectedCategory = selectedCategory,
+                    ratings = ratings,
+                    sortMode = sortMode,
                     onSelectCategory = { selectedCategory = it },
                     onOpenSeries = { selectedSeries = it },
                     onOpenHistory = { showHistory = true },
                     onOpenSearch = { showSearch = true },
+                    onSortModeChange = { mode ->
+                        prefs.saveSortMode(current.server, current.username, mode)
+                        sortMode = mode
+                    },
                     onRetry = { refreshKey += 1 },
                     onSwitchAccount = {
                         // 未保存密码时等同于退出登录：清掉该账号与 token，快速切换列表不再可一键进入
