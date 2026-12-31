@@ -1,6 +1,7 @@
 package com.yangyuanlife.tvsrv.tv
 
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
@@ -24,7 +25,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,7 +41,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.Shadow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -169,7 +171,15 @@ class PlayerActivity : ComponentActivity() {
                         canNext = episodeIndex < episodeUrls.lastIndex,
                         hasMultiple = episodeUrls.size > 1,
                         playFocus = playFocus,
-                        onTogglePlay = { togglePlay() },
+                        onTogglePlay = {
+                            val p = player
+                            if (p != null) {
+                                val willPlay = !p.playWhenReady
+                                p.playWhenReady = willPlay
+                                // 用中间键点“播放”时，直接恢复播放并收起控制条
+                                if (willPlay) hideControls(resume = true)
+                            }
+                        },
                         onPrev = { switchEpisode(-1) },
                         onNext = { switchEpisode(1) },
                         onClose = { hideControls(resume = true) }
@@ -231,13 +241,16 @@ class PlayerActivity : ComponentActivity() {
 
     /**
      * 遥控器按键规则：
-     * - 隐藏控制条时按播放/暂停键：暂停并弹出控制条；控制条打开时再按该键：恢复播放并关闭控制条
+     * - 隐藏控制条时按播放/暂停键或方向键中间的 OK/确认键：暂停并弹出控制条；
+     *   控制条打开时再按媒体播放/暂停键：恢复播放并关闭控制条；
+     *   控制条打开时按 OK/确认键：交给焦点系统点击当前聚焦按钮（默认焦点在“播放”按钮，
+     *   点击即恢复播放并收起控制条）
      * - 控制条打开时按返回键：只关闭控制条，不退出播放；关闭后再按返回键才退出播放器
      * - 控制条隐藏时按左/右键：立即快退/快进 10 秒，只显示进度条，不弹出控制条
      * - 控制条打开时按左/右键：交给焦点系统移动按钮焦点
      *
-     * 兼容两类电视遥控器：一类把播放/暂停作为 KeyEvent 送入 Activity，
-     * 另一类通过系统媒体会话广播 ACTION_MEDIA_BUTTON（由 setupMediaSession 接管）。
+     * 兼容三类电视遥控器：媒体键作为 KeyEvent 送入 Activity、
+     * 通过系统媒体会话广播 ACTION_MEDIA_BUTTON、以及把中间 OK 键映射为 DPAD_CENTER/ENTER。
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (errorState.isBlank()) {
@@ -254,6 +267,13 @@ class PlayerActivity : ComponentActivity() {
                     SystemClock.elapsedRealtime() - lastToggleAt > 600L
                 ) {
                     // 少数遥控器只发 ACTION_UP
+                    handleMediaToggle()
+                }
+                return true
+            }
+            if (isCenterKey(code) && !controlsVisible) {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    Log.i(TAG, "中间 OK 键 -> 暂停并弹出控制条")
                     handleMediaToggle()
                 }
                 return true
@@ -296,9 +316,13 @@ class PlayerActivity : ComponentActivity() {
             MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS or
                 MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS
         )
+        // 显式指定 MediaButtonReceiver，避免 Android 8+ 对隐式广播的限制
         session.setMediaButtonReceiver(
             PendingIntent.getBroadcast(
-                this, 0, Intent(Intent.ACTION_MEDIA_BUTTON),
+                this, 0,
+                Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(
+                    ComponentName(this, MediaButtonReceiver::class.java)
+                ),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
         )
@@ -307,7 +331,9 @@ class PlayerActivity : ComponentActivity() {
                 val key = mediaButtonEvent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
                 if (key == null) return super.onMediaButtonEvent(mediaButtonEvent)
                 Log.i(TAG, "MediaSession 媒体键 keyCode=${key.keyCode} action=${key.action}")
-                if (isToggleKey(key.keyCode)) {
+                if (isToggleKey(key.keyCode) ||
+                    (isCenterKey(key.keyCode) && !controlsVisible)
+                ) {
                     if (key.action == KeyEvent.ACTION_DOWN) handleMediaToggle()
                     return true
                 }
@@ -357,6 +383,9 @@ class PlayerActivity : ComponentActivity() {
         KeyEvent.KEYCODE_HEADSETHOOK -> true
         else -> false
     }
+
+    private fun isCenterKey(code: Int) =
+        code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
 
     private fun handleMediaToggle() {
         val now = SystemClock.elapsedRealtime()
@@ -579,48 +608,53 @@ private fun BoxScope.SeekOverlay(
     val pct = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val fromPct = if (durationMs > 0) (feedback.fromMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val segStart = minOf(fromPct, pct)
-    val segWidth = (maxOf(fromPct, pct) - segStart).coerceAtLeast(0.008f)
+    val segEnd = maxOf(fromPct, pct).coerceAtMost(1f)
+    val segWidth = (segEnd - segStart).coerceAtLeast(0.006f)
     val label = when {
         feedback.deltaMs == 0L -> if (feedback.direction < 0) "⏪ 已到片头" else "⏩ 已到片尾"
         feedback.direction < 0 -> "⏪ 快退 ${feedback.deltaMs / 1000} 秒"
         else -> "⏩ 快进 ${feedback.deltaMs / 1000} 秒"
     }
+    // 白色文字带轻微阴影，保证在亮/暗画面上都清晰，不需要黑色底板
+    val halo = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 3.dp))
     Column(
         modifier = Modifier
             .align(Alignment.BottomCenter)
-            .padding(bottom = 76.dp)
-            .width(640.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xE6101218))
-            .padding(horizontal = 28.dp, vertical = 18.dp)
+            .padding(bottom = 36.dp)
+            .width(440.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(label, color = Accent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, style = halo)
             Text(
                 "${formatTime(positionMs / 1000)} / ${formatTime(durationMs / 1000)}",
-                color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Medium
+                color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp,
+                fontWeight = FontWeight.Medium, style = halo
             )
         }
-        Spacer(Modifier.height(14.dp))
+        // 4dp 细长半透明白色进度条：底轨 + 已播 + 本次跳转高亮，几乎不遮挡画面
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(10.dp)
-                .clip(RoundedCornerShape(5.dp))
-                .background(Surface)
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(Color.White.copy(alpha = 0.28f))
         ) {
-            Box(Modifier.fillMaxWidth(pct).height(10.dp).background(Accent))
-            Box(
-                Modifier
-                    .fillMaxWidth(segWidth)
-                    .height(10.dp)
-                    .offset(x = (segStart * 640).dp)
-                    .background(Color.White.copy(alpha = 0.55f))
-            )
+            Row(Modifier.fillMaxWidth()) {
+                if (pct > 0f) {
+                    Box(Modifier.weight(pct).height(4.dp).background(Color.White.copy(alpha = 0.85f)))
+                }
+                if (pct < 1f) Spacer(Modifier.weight(1f - pct))
+            }
+            Row(Modifier.fillMaxWidth()) {
+                if (segStart > 0f) Spacer(Modifier.weight(segStart))
+                Box(Modifier.weight(segWidth).height(4.dp).background(Color.White))
+                if (segEnd < 1f) Spacer(Modifier.weight(1f - segEnd))
+            }
         }
     }
 }
@@ -714,7 +748,7 @@ private fun BoxScope.ControlBar(
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            "按暂停键打开控制条 · 有控制条时按返回键关闭 · 关闭后左右键直接快退/快进 10 秒",
+            "按暂停键或中间 OK 键打开控制条 · 返回键关闭 · 左右键快退/快进 10 秒",
             color = TextMuted, fontSize = 13.sp
         )
     }
