@@ -35,6 +35,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.ui.PlayerView
 import com.yangyuanlife.tvsrv.tv.ui.Accent
 import com.yangyuanlife.tvsrv.tv.ui.Bg
@@ -117,10 +118,10 @@ class PlayerActivity : ComponentActivity() {
                             Text(err, color = TextMuted, fontSize = 16.sp, maxLines = 4)
                             Spacer(Modifier.height(24.dp))
                             if (!usingSoftware) {
-                                PrimaryButton(
-                                    text = "切换软解重试",
-                                    onClick = { restartPlayer(preferSoftware = true) }
-                                )
+                                    PrimaryButton(
+                                        text = "切换系统软解重试",
+                                        onClick = { restartPlayer(preferSoftware = true) }
+                                    )
                                 Spacer(Modifier.height(16.dp))
                             }
                             FocusCard(
@@ -156,12 +157,12 @@ class PlayerActivity : ComponentActivity() {
     private fun startPlayer(url: String, preferSoftware: Boolean) {
         usingSoftware = preferSoftware
         val renderersFactory = DefaultRenderersFactory(this)
-            .setExtensionRendererMode(
-                if (preferSoftware) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
-                else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
-            )
-            // 硬件解码失败时自动回退到 ffmpeg 软解
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            // 硬件解码失败时自动回退到系统软件解码器
             .setEnableDecoderFallback(true)
+        if (preferSoftware) {
+            renderersFactory.setMediaCodecSelector(SOFTWARE_CODECS)
+        }
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(8_000, 24_000, 1_000, 2_000)
             .build()
@@ -261,5 +262,16 @@ class PlayerActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "TVSrvPlayer"
+
+        // 只保留系统软件解码器（OMX.google / c2.android 等），绕开电视有缺陷的硬件解码
+        private val SOFTWARE_CODECS = MediaCodecSelector { mime, secure, tunneling ->
+            val all = MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
+            val sw = all.filter { info ->
+                val n = info.name
+                n.startsWith("OMX.google.") || n.startsWith("c2.android.") ||
+                    n.contains("software", ignoreCase = true) || n.contains(".sw.", ignoreCase = true)
+            }
+            sw.ifEmpty { all }
+        }
     }
 }

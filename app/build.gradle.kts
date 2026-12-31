@@ -53,8 +53,6 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
-    // ffmpeg 软解兜底：部分电视硬解 HEVC/10bit 等编码会黑屏只有声音
-    implementation("androidx.media3:media3-decoder-ffmpeg:1.5.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }
