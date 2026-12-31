@@ -8,6 +8,8 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
+import android.support.v4.media.session.MediaSessionCompat
+import android.support.v4.media.session.PlaybackStateCompat
 import android.view.LayoutInflater
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -54,8 +56,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.ui.PlayerView
 import androidx.media.session.MediaButtonReceiver
-import androidx.media.session.MediaSessionCompat
-import androidx.media.session.PlaybackStateCompat
 import com.yangyuanlife.tvsrv.tv.ui.Accent
 import com.yangyuanlife.tvsrv.tv.ui.Bg
 import com.yangyuanlife.tvsrv.tv.ui.FocusCard
@@ -354,9 +354,7 @@ class PlayerActivity : ComponentActivity() {
         KeyEvent.KEYCODE_MEDIA_PLAY,
         KeyEvent.KEYCODE_MEDIA_PAUSE,
         KeyEvent.KEYCODE_MEDIA_STOP,
-        KeyEvent.KEYCODE_HEADSETHOOK,
-        KeyEvent.KEYCODE_BUTTON_PLAY,
-        KeyEvent.KEYCODE_BUTTON_PAUSE -> true
+        KeyEvent.KEYCODE_HEADSETHOOK -> true
         else -> false
     }
 
