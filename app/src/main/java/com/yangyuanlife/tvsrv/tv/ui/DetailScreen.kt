@@ -50,6 +50,7 @@ fun DetailScreen(
     onPlay: (Series, Episode, Double) -> Unit
 ) {
     val progressMap = history.associateBy { it.seriesId + "|" + it.episodeLabel }
+    val isSingleVideo = series.kind == "video" || series.episodes.size <= 1
     val firstResume = history
         .filter { it.seriesId == series.id && it.duration > 0 && it.position > 5 && it.position < it.duration * 0.98 }
         .maxByOrNull { it.updatedAt }
@@ -113,7 +114,7 @@ fun DetailScreen(
                     val tags = listOfNotNull(
                         series.year.ifBlank { null },
                         series.genre.ifBlank { null },
-                        "${series.episodeCount} 集",
+                        if (isSingleVideo) "视频" else "${series.episodeCount} 集",
                         series.categoryName.ifBlank { null }
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -131,14 +132,17 @@ fun DetailScreen(
                     }
                     Spacer(Modifier.height(16.dp))
                     Text(
-                        "剧情简介",
+                        if (isSingleVideo) "简介" else "剧情简介",
                         color = Accent,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        series.plot.ifBlank { "暂无剧情简介，可在 TVSrv 网页端编辑或生成 tvshow.nfo。" },
+                        series.plot.ifBlank {
+                            if (isSingleVideo) "暂无简介，可在 TVSrv 网页端编辑或生成同名 .nfo。"
+                            else "暂无剧情简介，可在 TVSrv 网页端编辑或生成 tvshow.nfo。"
+                        },
                         color = TextMuted,
                         fontSize = 18.sp,
                         lineHeight = 28.sp,
@@ -191,56 +195,60 @@ fun DetailScreen(
                 }
             }
 
-            Spacer(Modifier.height(28.dp))
-            SectionTitle("选集")
+            if (!isSingleVideo) {
+                Spacer(Modifier.height(28.dp))
+                SectionTitle("选集")
+            }
         }
 
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(128.dp),
-            contentPadding = PaddingValues(horizontal = 44.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.weight(1f)
-        ) {
-            itemsIndexed(series.episodes, key = { _, ep -> ep.label + ep.url }) { _, ep ->
-                val rec = progressMap[series.id + "|" + ep.label]
-                val pct = if (rec != null && rec.duration > 0)
-                    (rec.position / rec.duration).coerceIn(0.0, 1.0).toFloat()
-                else 0f
-                val finished = pct >= 0.98f
-                FocusCard(
-                    onClick = { onPlay(series, ep, if (finished) 0.0 else rec?.position ?: 0.0) },
-                    modifier = Modifier.height(66.dp),
-                    rounded = 8.dp
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally
+        if (!isSingleVideo) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(128.dp),
+                contentPadding = PaddingValues(horizontal = 44.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                itemsIndexed(series.episodes, key = { _, ep -> ep.label + ep.url }) { _, ep ->
+                    val rec = progressMap[series.id + "|" + ep.label]
+                    val pct = if (rec != null && rec.duration > 0)
+                        (rec.position / rec.duration).coerceIn(0.0, 1.0).toFloat()
+                    else 0f
+                    val finished = pct >= 0.98f
+                    FocusCard(
+                        onClick = { onPlay(series, ep, if (finished) 0.0 else rec?.position ?: 0.0) },
+                        modifier = Modifier.height(66.dp),
+                        rounded = 8.dp
                     ) {
-                        Text(
-                            ep.label,
-                            color = if (finished) OkColor else TextMain,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (pct > 0f) {
-                            Spacer(Modifier.height(5.dp))
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(3.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(BorderColor)
-                            ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                ep.label,
+                                color = if (finished) OkColor else TextMain,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (pct > 0f) {
+                                Spacer(Modifier.height(5.dp))
                                 Box(
                                     Modifier
-                                        .fillMaxWidth(if (finished) 1f else pct)
+                                        .fillMaxWidth()
                                         .height(3.dp)
-                                        .background(if (finished) OkColor else Accent)
-                                )
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(BorderColor)
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth(if (finished) 1f else pct)
+                                            .height(3.dp)
+                                            .background(if (finished) OkColor else Accent)
+                                    )
+                                }
                             }
                         }
                     }

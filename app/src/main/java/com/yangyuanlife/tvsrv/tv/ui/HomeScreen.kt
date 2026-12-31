@@ -83,7 +83,7 @@ fun HomeScreen(
             )
 
         if (loading) {
-            LoadingBox("正在读取剧集库…")
+            LoadingBox("正在读取媒体库…")
             return@Column
         }
         if (error.isNotBlank()) {
@@ -115,7 +115,7 @@ fun HomeScreen(
             }
             if (catSeries.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("该分类下暂无剧集", color = TextMuted, fontSize = 18.sp)
+                    Text("该分类下暂无内容", color = TextMuted, fontSize = 18.sp)
                 }
             } else {
                 LazyVerticalGrid(
@@ -221,7 +221,7 @@ private fun TopBar(
                     Spacer(Modifier.width(20.dp))
                     Text(category.name, color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.width(12.dp))
-                    Text("${category.seriesCount} 部剧 · ${category.episodeCount} 选集", color = TextMuted, fontSize = 14.sp)
+                    Text("${category.seriesCount} 部 · ${category.episodeCount} 个视频", color = TextMuted, fontSize = 14.sp)
                 } else {
                     Text(
                         "TVSrv",
@@ -281,7 +281,7 @@ private fun SortMenu(current: String, onSelect: (String) -> Unit, onDismiss: () 
                 .padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("剧集排序方式", color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("排序方式", color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(18.dp))
             val options = listOf(
                 "default" to "默认顺序",
@@ -335,7 +335,7 @@ private fun CategoryCard(category: Category, onClick: () -> Unit) {
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "${category.seriesCount} 部剧 · ${category.episodeCount} 选集",
+                "${category.seriesCount} 部 · ${category.episodeCount} 个视频",
                 color = TextMuted, fontSize = 13.sp
             )
             Spacer(Modifier.height(10.dp))

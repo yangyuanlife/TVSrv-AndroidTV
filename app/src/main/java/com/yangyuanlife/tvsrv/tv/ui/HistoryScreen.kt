@@ -84,7 +84,7 @@ fun HistoryScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("暂无观看历史", color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(10.dp))
-                        Text("播放剧集后会自动记录在当前设备上", color = TextMuted, fontSize = 16.sp)
+                        Text("播放后会自动记录在当前设备上", color = TextMuted, fontSize = 16.sp)
                     }
                 }
             } else {
@@ -132,7 +132,7 @@ fun HistoryScreen(
                                     }
                                     Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                                         Text(
-                                            rec.seriesName.ifBlank { series?.name ?: "未知剧集" },
+                                            rec.seriesName.ifBlank { series?.name ?: "未知影片" },
                                             color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis
                                         )

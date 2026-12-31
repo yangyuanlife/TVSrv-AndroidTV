@@ -151,6 +151,7 @@ class PlayerActivity : ComponentActivity() {
                         durationMs = durationMs,
                         canPrev = episodeIndex > 0,
                         canNext = episodeIndex < episodeUrls.lastIndex,
+                        hasMultiple = episodeUrls.size > 1,
                         playFocus = playFocus,
                         onTogglePlay = { togglePlay() },
                         onPrev = { switchEpisode(-1) },
@@ -428,6 +429,7 @@ private fun BoxScope.ControlBar(
     durationMs: Long,
     canPrev: Boolean,
     canNext: Boolean,
+    hasMultiple: Boolean = true,
     playFocus: FocusRequester,
     onTogglePlay: () -> Unit,
     onPrev: () -> Unit,
@@ -471,28 +473,32 @@ private fun BoxScope.ControlBar(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            FocusCard(
-                onClick = onPrev,
-                modifier = Modifier.width(150.dp).height(52.dp),
-                rounded = 8.dp
-            ) {
-                Text("⏮ 上一集", color = if (canPrev) TextMain else TextMuted, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            if (hasMultiple) {
+                FocusCard(
+                    onClick = onPrev,
+                    modifier = Modifier.width(150.dp).height(52.dp),
+                    rounded = 8.dp
+                ) {
+                    Text("⏮ 上一集", color = if (canPrev) TextMain else TextMuted, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.width(18.dp))
             }
-            Spacer(Modifier.width(18.dp))
             PrimaryButton(
                 text = if (playing) "⏸ 暂停" else "▶ 播放",
                 onClick = onTogglePlay,
                 modifier = Modifier.focusRequester(playFocus)
             )
             Spacer(Modifier.width(18.dp))
-            FocusCard(
-                onClick = onNext,
-                modifier = Modifier.width(150.dp).height(52.dp),
-                rounded = 8.dp
-            ) {
-                Text("⏭ 下一集", color = if (canNext) TextMain else TextMuted, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            if (hasMultiple) {
+                FocusCard(
+                    onClick = onNext,
+                    modifier = Modifier.width(150.dp).height(52.dp),
+                    rounded = 8.dp
+                ) {
+                    Text("⏭ 下一集", color = if (canNext) TextMain else TextMuted, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.width(18.dp))
             }
-            Spacer(Modifier.width(18.dp))
             FocusCard(
                 onClick = onClose,
                 modifier = Modifier.width(140.dp).height(52.dp),

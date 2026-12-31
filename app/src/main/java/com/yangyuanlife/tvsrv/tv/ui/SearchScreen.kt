@@ -95,7 +95,7 @@ fun SearchScreen(
                 Text("← 返回", color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.width(20.dp))
-            Text("搜索剧集", color = TextMain, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text("搜索影片", color = TextMain, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(18.dp))
             Text(
                 "支持片名 / 拼音首字母实时搜索，例如「zc」「GTAzc」「zuicheng」",
@@ -171,7 +171,7 @@ fun SearchScreen(
                 if (results.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("没有找到匹配的剧集", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Text("没有找到匹配的影片", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(8.dp))
                             Text("试试拼音首字母，或点「清空」重新输入", color = TextMuted, fontSize = 15.sp)
                         }

@@ -35,6 +35,7 @@ data class Series(
     val remarks: String,
     val updatedAt: Long = 0L,
     val episodeCount: Int,
+    val kind: String = "series",
     val episodes: List<Episode>
 )
 
@@ -190,6 +191,7 @@ class TvApi(private val baseUrl: String, private val token: String = "") {
             remarks = o.optString("remarks"),
             updatedAt = o.optLong("updatedAt", 0L),
             episodeCount = o.optInt("episodeCount"),
+            kind = o.optString("kind", "series"),
             episodes = list
         )
     }
