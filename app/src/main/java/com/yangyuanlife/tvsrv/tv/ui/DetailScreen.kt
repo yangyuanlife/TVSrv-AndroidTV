@@ -105,10 +105,10 @@ fun DetailScreen(
                 .padding(horizontal = 44.dp, vertical = 22.dp)
         ) {
             Row(verticalAlignment = Alignment.Top) {
-                val coverModifier = if (coverLayout == "wide") {
-                    Modifier.width(440.dp).aspectRatio(16f / 9f)
-                } else {
-                    Modifier.width(196.dp).height(268.dp)
+                val coverModifier = when (coverLayout) {
+                    "wide" -> Modifier.width(440.dp).aspectRatio(16f / 9f)
+                    "square" -> Modifier.width(300.dp).aspectRatio(1f)
+                    else -> Modifier.width(196.dp).height(268.dp)
                 }
                 Box(
                     modifier = coverModifier

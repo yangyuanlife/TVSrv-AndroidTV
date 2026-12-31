@@ -14,8 +14,8 @@ android {
         applicationId = "com.yangyuanlife.tvsrv.tv"
         minSdk = 24
         targetSdk = 35
-        versionCode = 21
-        versionName = "1.4.2"
+        versionCode = 22
+        versionName = "1.4.3"
     }
 
     buildTypes {

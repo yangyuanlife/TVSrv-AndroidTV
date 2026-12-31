@@ -84,7 +84,13 @@ fun HomeScreen(
                 onOpenSearch = onOpenSearch,
                 onOpenSort = { showSortMenu = true },
                 onToggleLayout = {
-                    onCoverLayoutChange(if (coverLayout == "wide") "portrait" else "wide")
+                    // 竖版 → 横版 → 方块 → 竖版
+                    val next = when (coverLayout) {
+                        "wide" -> "square"
+                        "square" -> "portrait"
+                        else -> "wide"
+                    }
+                    onCoverLayoutChange(next)
                 },
                 onSwitchAccount = onSwitchAccount
             )
@@ -134,6 +140,22 @@ fun HomeScreen(
                 ) {
                     items(catSeries, key = { it.id }) { series ->
                         WideTile(
+                            series = series,
+                            rating = ratings[series.id] ?: 0,
+                            onClick = { onOpenSeries(series) }
+                        )
+                    }
+                }
+            } else if (coverLayout == "square") {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(4),
+                    contentPadding = PaddingValues(horizontal = 44.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(catSeries, key = { it.id }) { series ->
+                        SquareTile(
                             series = series,
                             rating = ratings[series.id] ?: 0,
                             onClick = { onOpenSeries(series) }
@@ -281,7 +303,11 @@ private fun TopBar(
                         rounded = 8.dp
                     ) {
                         Text(
-                            if (coverLayout == "wide") "版面·横版" else "版面·竖版",
+                            when (coverLayout) {
+                                "wide" -> "版面·横版"
+                                "square" -> "版面·方块"
+                                else -> "版面·竖版"
+                            },
                             color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold
                         )
                     }
@@ -467,6 +493,65 @@ private fun WideTile(
                 Text(
                     series.name,
                     color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(3.dp))
+                val summary = series.plot.trim().replace('\n', ' ').ifBlank { series.remarks }
+                Text(
+                    summary,
+                    color = TextMuted, fontSize = 12.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SquareTile(
+    series: Series,
+    rating: Int,
+    onClick: () -> Unit
+) {
+    FocusCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+                    .background(SurfaceHi),
+                contentAlignment = Alignment.Center
+            ) {
+                if (series.picUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(LocalContext.current)
+                            .data(series.picUrl)
+                            .crossfade(true)
+                            .build(),
+                        contentDescription = series.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Text("🎬", fontSize = 42.sp, color = TextMuted)
+                }
+                if (rating > 0) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xDD0B0D12))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text("★ $rating", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                Text(
+                    series.name,
+                    color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(3.dp))

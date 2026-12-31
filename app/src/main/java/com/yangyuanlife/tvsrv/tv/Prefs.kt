@@ -200,9 +200,10 @@ class Prefs(context: Context) {
         sp.edit().putString("sort|$server|$username", mode).apply()
     }
 
-    /** 分类封面版面：portrait（竖版）| wide（横版，一行 3 个） */
+    /** 分类封面版面：portrait（竖版）| wide（横版，一行 3 个）| square（方块，一行 4 个） */
     fun coverLayout(server: String, username: String): String =
-        sp.getString("layout|$server|$username", "portrait").orEmpty().ifBlank { "portrait" }
+        sp.getString("layout|$server|$username", "portrait").orEmpty()
+            .takeIf { it in setOf("portrait", "wide", "square") } ?: "portrait"
 
     fun saveCoverLayout(server: String, username: String, layout: String) {
         sp.edit().putString("layout|$server|$username", layout).apply()
