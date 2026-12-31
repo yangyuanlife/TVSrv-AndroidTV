@@ -90,13 +90,13 @@ private fun App(prefs: Prefs) {
     var refreshKey by remember { mutableStateOf(0) }
     var deletePrompt by remember { mutableStateOf<DeletePrompt?>(null) }
     var deleteBusy by remember { mutableStateOf(false) }
-    var deleteToast by remember { mutableStateOf("") }
+    var statusToast by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(deleteToast) {
-        if (deleteToast.isNotBlank()) {
+    LaunchedEffect(statusToast) {
+        if (statusToast.isNotBlank()) {
             delay(3200)
-            deleteToast = ""
+            statusToast = ""
         }
     }
 
@@ -127,7 +127,7 @@ private fun App(prefs: Prefs) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                deleteToast = "无法读取删除预览：${e.message ?: "请求失败"}"
+                statusToast = "无法读取删除预览：${e.message ?: "请求失败"}"
             } finally {
                 deleteBusy = false
             }
@@ -147,21 +147,24 @@ private fun App(prefs: Prefs) {
                     }
                 }
                 when (val t = prompt.target) {
-                    is DeleteTarget.SeriesTarget ->
+                    is DeleteTarget.SeriesTarget -> {
                         prefs.deleteProgressForSeries(acc.server, acc.username, t.series.id)
+                        ratings = ratings - t.series.id
+                        prefs.cacheRatings(acc.server, acc.username, ratings)
+                    }
                     is DeleteTarget.EpisodeTarget ->
                         prefs.deleteProgressForSeries(acc.server, acc.username, t.series.id, t.episode.label)
                 }
                 deletePrompt = null
                 selectedSeries = null
                 history = prefs.history(acc.server, acc.username)
-                deleteToast = msg
+                statusToast = msg
                 refreshKey += 1
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 deletePrompt = null
-                deleteToast = "删除失败：${e.message ?: "请求失败"}"
+                statusToast = "删除失败：${e.message ?: "请求失败"}"
             } finally {
                 deleteBusy = false
             }
@@ -197,11 +200,19 @@ private fun App(prefs: Prefs) {
         } finally {
             loading = false
         }
-        // 历史记录与评分只读本机，不请求服务端
+        // 历史记录只读本机；评分来自服务端（与 Web 端共享），断网时回退本机缓存
         history = prefs.history(acc.server, acc.username)
-        ratings = prefs.ratings(acc.server, acc.username)
         sortMode = prefs.sortMode(acc.server, acc.username)
         coverLayout = prefs.coverLayout(acc.server, acc.username)
+        try {
+            val cloud = withContext(Dispatchers.IO) { TvApi(acc.server, acc.token).ratings() }
+            ratings = cloud
+            prefs.cacheRatings(acc.server, acc.username, cloud)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            ratings = prefs.ratings(acc.server, acc.username)
+        }
     }
 
     // 遥控器返回键统一处理：先退子页面，到首页/登录页时弹窗确认是否退出 App
@@ -237,8 +248,24 @@ private fun App(prefs: Prefs) {
                     coverLayout = coverLayout,
                     rating = ratings[series.id] ?: 0,
                     onRate = { stars ->
-                        prefs.saveRating(current.server, current.username, series.id, stars)
-                        ratings = prefs.ratings(current.server, current.username)
+                        val prev = ratings
+                        val next = if (prev[series.id] == stars) 0 else stars
+                        ratings = if (next == 0) prev - series.id else prev + (series.id to next)
+                        scope.launch {
+                            try {
+                                val cloud = withContext(Dispatchers.IO) {
+                                    TvApi(current.server, current.token).setRating(series.id, next)
+                                }
+                                ratings = cloud
+                                prefs.cacheRatings(current.server, current.username, cloud)
+                                statusToast = if (next > 0) "已评分 $next 星" else "已取消评分"
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                ratings = prev
+                                statusToast = "评分保存失败：${e.message ?: "请求失败"}"
+                            }
+                        }
                     },
                     canDelete = current.isAdmin,
                     onDeleteSeries = { s -> openDeleteConfirm(current, DeleteTarget.SeriesTarget(s)) },
@@ -343,13 +370,13 @@ private fun App(prefs: Prefs) {
             )
         }
 
-        if (deleteToast.isNotBlank()) {
+        if (statusToast.isNotBlank()) {
             Box(
                 modifier = Modifier.fillMaxSize().padding(bottom = 36.dp),
                 contentAlignment = Alignment.BottomCenter
             ) {
                 Text(
-                    deleteToast,
+                    statusToast,
                     color = TextMain,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,

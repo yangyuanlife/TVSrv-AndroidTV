@@ -170,7 +170,7 @@ class Prefs(context: Context) {
         sp.edit().putString(historyKey(server, username), arr.toString()).apply()
     }
 
-    // ---- 本地评分与排序（按服务端+账号隔离，只存本机） ----
+    // ---- 排序（本机偏好）与服务端评分的本机缓存（仅离线兜底，写入以服务端为准） ----
     private fun ratingsKey(server: String, username: String) = "ratings|$server|$username"
 
     fun ratings(server: String, username: String): Map<String, Int> {
@@ -186,10 +186,10 @@ class Prefs(context: Context) {
         }
     }
 
-    fun saveRating(server: String, username: String, seriesId: String, stars: Int) {
-        if (seriesId.isBlank()) return
-        val obj = JSONObject(sp.getString(ratingsKey(server, username), "{}").orEmpty())
-        if (stars in 1..5) obj.put(seriesId, stars) else obj.remove(seriesId)
+    /** 全量覆盖本机评分缓存；服务端返回的最新评分是唯一数据源。 */
+    fun cacheRatings(server: String, username: String, map: Map<String, Int>) {
+        val obj = JSONObject()
+        map.filter { it.key.isNotBlank() && it.value in 1..5 }.forEach { (k, v) -> obj.put(k, v) }
         sp.edit().putString(ratingsKey(server, username), obj.toString()).apply()
     }
 

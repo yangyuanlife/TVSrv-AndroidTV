@@ -146,6 +146,25 @@ class TvApi(private val baseUrl: String, private val token: String = "") {
         request("/api/history", "POST", body)
     }
 
+    /** 评分按服务端账号持久化，与 Web 端共享；返回 seriesId -> 1..5 星。 */
+    fun ratings(): Map<String, Int> = parseRatings(request("/api/ratings"))
+
+    fun setRating(seriesId: String, stars: Int): Map<String, Int> {
+        val body = JSONObject()
+            .put("seriesId", seriesId)
+            .put("stars", stars)
+        val obj = request("/api/ratings", "POST", body)
+        return if (obj.has("ratings")) parseRatings(obj.getJSONObject("ratings"))
+        else (if (stars in 1..5) mapOf(seriesId to stars) else emptyMap())
+    }
+
+    private fun parseRatings(obj: JSONObject): Map<String, Int> =
+        (0 until obj.length()).mapNotNull { i ->
+            val key = obj.names()?.getString(i) ?: return@mapNotNull null
+            val stars = obj.optInt(key, 0)
+            if (stars in 1..5) key to stars else null
+        }.toMap()
+
     private fun deleteBase(series: Series): JSONObject = JSONObject()
         .put("categoryId", series.categoryId)
         .put("metaPath", series.metaPath.ifBlank { series.folderName })
