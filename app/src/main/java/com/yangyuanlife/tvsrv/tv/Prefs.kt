@@ -187,4 +187,18 @@ class Prefs(context: Context) {
     fun saveSortMode(server: String, username: String, mode: String) {
         sp.edit().putString("sort|$server|$username", mode).apply()
     }
+
+    // ---- 播放器画质增强与解码模式（全局，仅存本机） ----
+    fun enhanceLevel(): Int = sp.getInt("enhanceLevel", 1).coerceIn(0, 3)
+
+    fun saveEnhanceLevel(level: Int) {
+        sp.edit().putInt("enhanceLevel", level.coerceIn(0, 3)).apply()
+    }
+
+    fun decoderMode(): String =
+        sp.getString("decoderMode", "AUTO").orEmpty().ifBlank { "AUTO" }
+
+    fun saveDecoderMode(mode: String) {
+        sp.edit().putString("decoderMode", mode).apply()
+    }
 }
