@@ -189,7 +189,17 @@ class Prefs(context: Context) {
     }
 
     // ---- 播放器画质增强与解码模式（全局，仅存本机） ----
-    fun enhanceLevel(): Int = sp.getInt("enhanceLevel", 1).coerceIn(0, 3)
+    // 默认关闭：老电视叠加实时 GL 特效容易掉帧或干扰首帧回调；用户可在控制条手动开启
+    fun enhanceLevel(): Int {
+        if (!sp.getBoolean("enhanceDefaultOffMigrated", false)) {
+            sp.edit()
+                .putInt("enhanceLevel", 0)
+                .putBoolean("enhanceDefaultOffMigrated", true)
+                .apply()
+            return 0
+        }
+        return sp.getInt("enhanceLevel", 0).coerceIn(0, 3)
+    }
 
     fun saveEnhanceLevel(level: Int) {
         sp.edit().putInt("enhanceLevel", level.coerceIn(0, 3)).apply()

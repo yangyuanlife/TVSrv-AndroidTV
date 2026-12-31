@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -95,10 +96,13 @@ class PlayerActivity : ComponentActivity() {
     private var longPressActive = false
     private var lastHoldSeekAt = 0L
     private var pendingSeekMs = -1L
-    private var enhanceLevel = 1
+    private var enhanceLevel = 0
     private var decoderModeName = "AUTO"
     private var ffmpegDemuxTried = false
     private var decoderManager: DecoderManager? = null
+    private var effectAutoDisabled = false
+    private var watchdogEffectTried = false
+    private var lastVideoFormat: Format? = null
 
     private val httpClient by lazy {
         OkHttpClient.Builder()
@@ -110,6 +114,7 @@ class PlayerActivity : ComponentActivity() {
 
     private var playerState by mutableStateOf<ExoPlayer?>(null)
     private var errorState by mutableStateOf("")
+    private var errorHint by mutableStateOf("")
     private var controlsVisible by mutableStateOf(false)
     private var playing by mutableStateOf(true)
     private var positionMs by mutableStateOf(0L)
@@ -128,6 +133,7 @@ class PlayerActivity : ComponentActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val seekHideRunnable = Runnable { seekFeedback = null }
     private val holdSeekEndRunnable = Runnable { endHoldSeek() }
+    private val blackScreenWatchdog = Runnable { onBlackScreenWatchdog() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -197,9 +203,7 @@ class PlayerActivity : ComponentActivity() {
                         canNext = episodeIndex < episodeUrls.lastIndex,
                         hasMultiple = episodeUrls.size > 1,
                         enhanceLabel = VideoEnhance.enhanceLabel(enhanceLevel),
-                        decoderLabel = VideoEnhance.decoderLabel(
-                            if (usingSoftware) "FFMPEG" else decoderModeName
-                        ),
+                        decoderLabel = VideoEnhance.decoderLabel(activeDecoderName()),
                         playFocus = playFocus,
                         onCycleEnhance = { cycleEnhance() },
                         onCycleDecoder = { cycleDecoder() },
@@ -234,11 +238,25 @@ class PlayerActivity : ComponentActivity() {
                             Text("画面解码失败", color = TextMain, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(12.dp))
                             Text(err, color = TextMuted, fontSize = 16.sp, maxLines = 4)
+                            if (errorHint.isNotBlank()) {
+                                Spacer(Modifier.height(10.dp))
+                                Text(errorHint, color = Accent, fontSize = 14.sp, maxLines = 4)
+                            }
                             Spacer(Modifier.height(24.dp))
-                            if (!usingSoftware) {
+                            if (!isFfmpegMode()) {
                                 PrimaryButton(
                                     text = "切换 FFmpeg 软解重试",
                                     onClick = { restartPlayer(forceFfmpeg = true) }
+                                )
+                                Spacer(Modifier.height(16.dp))
+                            } else {
+                                PrimaryButton(
+                                    text = "切换自动模式重试",
+                                    onClick = {
+                                        decoderModeName = "AUTO"
+                                        prefs.saveDecoderMode("AUTO")
+                                        restartPlayer()
+                                    }
                                 )
                                 Spacer(Modifier.height(16.dp))
                             }
@@ -561,10 +579,10 @@ class PlayerActivity : ComponentActivity() {
         forceFfmpeg: Boolean = false,
         useFfmpegDemux: Boolean = false
     ) {
-        usingSoftware = forceFfmpeg
         val videoMode = if (forceFfmpeg) DecoderMode.FFMPEG
         else runCatching { DecoderMode.valueOf(decoderModeName) }
             .getOrDefault(DecoderMode.AUTO)
+        usingSoftware = forceFfmpeg || videoMode == DecoderMode.FFMPEG
         // NextLib 解码管理器：统一硬解 / 系统软解 / FFmpeg 软解模式，失败可无感切换
         val manager = DecoderManager(
             initialVideoMode = videoMode,
@@ -610,15 +628,11 @@ class PlayerActivity : ComponentActivity() {
                                 resumeDone = true
                                 if (resumeMs > 5_000) seekTo(resumeMs)
                             }
-                            // 有些电视硬解不报错但只出声音不出画面，4 秒后自动切 FFmpeg 软解兜底一次
+                            // 部分电视的硬解首帧/尺寸回调较慢，8 秒内无画面才做排查，且先排除特效干扰
                             if (!autoSoftTried && !usingSoftware && videoWidth <= 0) {
                                 autoSoftTried = true
-                                mainHandler.postDelayed({
-                                    if (!released && videoWidth <= 0 && player?.playbackState == Player.STATE_READY) {
-                                        Log.w(TAG, "未检测到视频画面输出，自动切换 FFmpeg 软解重试")
-                                        restartPlayer(forceFfmpeg = true)
-                                    }
-                                }, 4_000)
+                                mainHandler.removeCallbacks(blackScreenWatchdog)
+                                mainHandler.postDelayed(blackScreenWatchdog, 8_000L)
                             }
                         } else if (playbackState == Player.STATE_ENDED && episodeIndex < episodeUrls.lastIndex) {
                             mainHandler.post { if (!released) switchEpisode(1) }
@@ -633,6 +647,8 @@ class PlayerActivity : ComponentActivity() {
 
                     override fun onVideoSizeChanged(size: VideoSize) {
                         videoWidth = size.width
+                        lastVideoFormat = player?.videoFormat
+                        mainHandler.removeCallbacks(blackScreenWatchdog)
                         Log.i(
                             TAG,
                             "视频尺寸 ${size.width}x${size.height} 解码=${manager.activeVideoMode ?: videoMode} 画质=${enhanceLevel}"
@@ -641,15 +657,35 @@ class PlayerActivity : ComponentActivity() {
 
                     override fun onPlayerError(error: PlaybackException) {
                         Log.e(TAG, "播放错误 ${error.errorCodeName}: ${error.message}", error)
-                        if (!released && error.errorCode == PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED && enhanceLevel > 0) {
+                        if (released) return
+                        mainHandler.removeCallbacks(blackScreenWatchdog)
+                        val fmt = lastVideoFormat ?: player?.videoFormat
+                        if (error.errorCode == PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED &&
+                            enhanceLevel > 0 && !effectAutoDisabled
+                        ) {
+                            effectAutoDisabled = true
                             Log.w(TAG, "画质增强特效不受此设备支持，自动关闭并重试")
                             enhanceLevel = 0
                             prefs.saveEnhanceLevel(0)
                             restartPlayer()
-                        } else if (!released && !usingSoftware && !ffmpegDemuxTried) {
+                            return
+                        }
+                        val manual = decoderModeName != "AUTO"
+                        val blocked = shouldBlockSoftFallback(fmt)
+                        if (!usingSoftware && manual) {
+                            errorHint = "已手动选择「${VideoEnhance.decoderLabel(decoderModeName)}」模式，未自动切换；可在下方手动切 FFmpeg 重试"
+                            errorState = "播放失败：${error.errorCodeName}\n${error.message.orEmpty()}"
+                            return
+                        }
+                        if (!usingSoftware && blocked) {
+                            errorHint = "高规格片源（4K / 10bit / 高码率），软解容易卡顿，未自动切 FFmpeg；可手动重试"
+                            errorState = "播放失败：${error.errorCodeName}\n${error.message.orEmpty()}"
+                            return
+                        }
+                        if (!usingSoftware && !ffmpegDemuxTried) {
                             Log.w(TAG, "解码失败，自动切换 FFmpeg 软解重试")
                             restartPlayer(forceFfmpeg = true)
-                        } else if (!released && !useFfmpegDemux && !ffmpegDemuxTried) {
+                        } else if (!useFfmpegDemux && !ffmpegDemuxTried) {
                             Log.w(TAG, "软解仍失败，尝试 FFmpeg 解封装重试")
                             ffmpegDemuxTried = true
                             restartPlayer(forceFfmpeg = usingSoftware, useFfmpegDemux = true)
@@ -665,6 +701,55 @@ class PlayerActivity : ComponentActivity() {
         lastReportMs = resumeMs
     }
 
+    /** 8 秒看门狗：先排除画质特效干扰，再按手动模式 / 软解禁区决定是否允许自动切 FFmpeg */
+    private fun onBlackScreenWatchdog() {
+        if (released || videoWidth > 0 || player?.playbackState != Player.STATE_READY) return
+        if (enhanceLevel > 0 && !watchdogEffectTried) {
+            watchdogEffectTried = true
+            Log.w(TAG, "8 秒无视频尺寸回调，先关闭画质增强重试（保留当前解码模式）")
+            enhanceLevel = 0
+            prefs.saveEnhanceLevel(0)
+            restartPlayer()
+            return
+        }
+        val fmt = lastVideoFormat ?: player?.videoFormat
+        if (decoderModeName != "AUTO") {
+            errorHint = "已手动选择「${VideoEnhance.decoderLabel(decoderModeName)}」模式，未自动切换；可在下方手动切 FFmpeg 重试"
+            errorState = "未检测到视频画面输出\n可尝试手动切换解码器"
+            Log.w(TAG, "手动解码模式 $decoderModeName，不自动切 FFmpeg")
+            return
+        }
+        if (shouldBlockSoftFallback(fmt)) {
+            errorHint = "高规格片源（4K / 10bit / 高码率），软解容易卡顿，未自动切 FFmpeg；可手动重试"
+            errorState = "未检测到视频画面输出\n可尝试手动切换解码器"
+            Log.w(TAG, "高规格片源，看门狗不自动切 FFmpeg")
+            return
+        }
+        Log.w(TAG, "未检测到视频画面输出，自动切换 FFmpeg 软解重试")
+        restartPlayer(forceFfmpeg = true)
+    }
+
+    /**
+     * 软解禁区：4K/2K、高码率（>=12Mbps）、10bit/HDR/高规格编码不自动强切 FFmpeg。
+     * 电视 CPU 软解这些片源通常远达不到实时，越切越卡；保留手动切换入口。
+     */
+    private fun shouldBlockSoftFallback(format: Format?): Boolean {
+        if (format == null) return false
+        if (format.width >= 2560 || format.height >= 1440) return true
+        if (format.bitrate >= 12_000_000) return true
+        val c = format.codecs.orEmpty().lowercase()
+        return c.startsWith("hvc1.2.4") || c.startsWith("hev1.2.4") ||
+            c.startsWith("hvc1.2.6") || c.startsWith("hev1.2.6") ||
+            c.startsWith("av01.") || c.startsWith("vp09.") ||
+            c.contains("dvh1") || c.contains("dvhe") ||
+            c.startsWith("avc1.6e") || c.startsWith("avc1.7a") ||
+            c.startsWith("avc3.6e") || c.startsWith("avc3.7a")
+    }
+
+    private fun isFfmpegMode() = usingSoftware || decoderModeName == "FFMPEG"
+
+    private fun activeDecoderName() = if (isFfmpegMode()) "FFMPEG" else decoderModeName
+
     private fun restartPlayer(
         forceFfmpeg: Boolean = false,
         url: String = intent.getStringExtra("url").orEmpty(),
@@ -673,6 +758,8 @@ class PlayerActivity : ComponentActivity() {
     ) {
         val pos = if (resume >= 0) resume else (player?.currentPosition ?: 0L)
         errorState = ""
+        errorHint = ""
+        mainHandler.removeCallbacks(blackScreenWatchdog)
         decoderManager?.detach()
         decoderManager = null
         player?.release()
@@ -684,6 +771,7 @@ class PlayerActivity : ComponentActivity() {
         resumeMs = pos.coerceAtLeast(0L)
         resumeDone = false
         videoWidth = 0
+        lastVideoFormat = null
         autoSoftTried = false
         ffmpegDemuxTried = useFfmpegDemux
         startPlayer(url, forceFfmpeg, useFfmpegDemux)
@@ -692,13 +780,14 @@ class PlayerActivity : ComponentActivity() {
     private fun cycleEnhance() {
         enhanceLevel = (enhanceLevel + 1) % VideoEnhance.LEVELS
         prefs.saveEnhanceLevel(enhanceLevel)
+        effectAutoDisabled = false
+        watchdogEffectTried = false
         Log.i(TAG, "画质增强切换为 ${VideoEnhance.enhanceLabel(enhanceLevel)}")
         restartPlayer()
     }
 
     private fun cycleDecoder() {
-        val current = if (usingSoftware) "FFMPEG" else decoderModeName
-        val idx = VideoEnhance.DECODER_ORDER.indexOf(current).coerceAtLeast(0)
+        val idx = VideoEnhance.DECODER_ORDER.indexOf(activeDecoderName()).coerceAtLeast(0)
         decoderModeName = VideoEnhance.DECODER_ORDER[(idx + 1) % VideoEnhance.DECODER_ORDER.size]
         prefs.saveDecoderMode(decoderModeName)
         Log.i(TAG, "解码模式切换为 $decoderModeName")
