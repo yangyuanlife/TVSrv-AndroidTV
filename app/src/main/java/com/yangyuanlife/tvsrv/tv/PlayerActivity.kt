@@ -96,7 +96,9 @@ class PlayerActivity : ComponentActivity() {
                 AndroidView(
                     factory = { ctx ->
                         // 通过 XML 的 surface_type=texture_view 绕开部分 Android TV 的 SurfaceView 黑屏
-                        LayoutInflater.from(ctx).inflate(R.layout.player_view, null) as PlayerView
+                        (LayoutInflater.from(ctx).inflate(R.layout.player_view, null) as PlayerView).apply {
+                            controllerShowTimeoutMs = 3500
+                        }
                     },
                     update = { view -> view.setPlayer(currentPlayer) },
                     modifier = Modifier.fillMaxSize()
