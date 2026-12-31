@@ -616,7 +616,7 @@ private fun BoxScope.SeekOverlay(
         else -> "⏩ 快进 ${feedback.deltaMs / 1000} 秒"
     }
     // 白色文字带轻微阴影，保证在亮/暗画面上都清晰，不需要黑色底板
-    val halo = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 3.dp))
+    val halo = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 3f))
     Column(
         modifier = Modifier
             .align(Alignment.BottomCenter)
