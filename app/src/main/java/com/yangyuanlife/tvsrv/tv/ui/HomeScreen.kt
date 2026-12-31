@@ -53,6 +53,8 @@ fun HomeScreen(
     account: SavedAccount,
     refreshKey: Int = 0,
     switchLabel: String = "切换账号",
+    selectedCategory: Category? = null,
+    onSelectCategory: (Category?) -> Unit,
     onOpenSeries: (Series) -> Unit,
     onSwitchAccount: () -> Unit
 ) {
@@ -62,7 +64,6 @@ fun HomeScreen(
     var history by remember { mutableStateOf<List<Progress>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf<Category?>(null) }
     var reloadTick by remember { mutableStateOf(0) }
 
     LaunchedEffect(account, reloadTick, refreshKey) {
@@ -90,7 +91,7 @@ fun HomeScreen(
             username = account.username,
             category = selectedCategory,
             switchLabel = switchLabel,
-            onBack = { selectedCategory = null },
+            onBack = { onSelectCategory(null) },
             onSwitchAccount = onSwitchAccount,
             onRefresh = { reloadTick += 1 }
         )
@@ -169,7 +170,7 @@ fun HomeScreen(
                         items(categories, key = { it.id }) { category ->
                             CategoryCard(
                                 category = category,
-                                onClick = { selectedCategory = category }
+                                onClick = { onSelectCategory(category) }
                             )
                         }
                     }

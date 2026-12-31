@@ -40,6 +40,7 @@ private fun App(prefs: Prefs) {
     val ctx = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var account by remember { mutableStateOf<SavedAccount?>(null) }
+    var selectedCategory by remember { mutableStateOf<Category?>(null) }
     var selectedSeries by remember { mutableStateOf<Series?>(null) }
     var history by remember { mutableStateOf<List<Progress>>(emptyList()) }
     var refreshKey by remember { mutableStateOf(0) }
@@ -66,6 +67,7 @@ private fun App(prefs: Prefs) {
     if (current == null) {
         LoginScreen(prefs = prefs, onLogin = { acc ->
             account = acc
+            selectedCategory = null
             selectedSeries = null
             refreshKey += 1
         })
@@ -98,6 +100,8 @@ private fun App(prefs: Prefs) {
                 account = current,
                 refreshKey = refreshKey,
                 switchLabel = if (hasSavedPassword) "切换账号" else "退出登录",
+                selectedCategory = selectedCategory,
+                onSelectCategory = { selectedCategory = it },
                 onOpenSeries = { selectedSeries = it },
                 onSwitchAccount = {
                     // 未保存密码时等同于退出登录：清掉该账号与 token，快速切换列表不再可一键进入
@@ -105,6 +109,7 @@ private fun App(prefs: Prefs) {
                         prefs.removeAccount(current.server, current.username)
                     }
                     account = null
+                    selectedCategory = null
                     selectedSeries = null
                 }
             )

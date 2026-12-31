@@ -21,9 +21,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -59,10 +63,10 @@ fun DetailScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             FocusCard(onClick = onBack, modifier = Modifier.width(140.dp).height(46.dp), rounded = 8.dp) {
-                Text("← 返回", color = Accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("← 返回", color = Accent, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.width(20.dp))
-            Text(series.name, color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(series.name, color = TextMain, fontSize = 23.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
 
         Column(
@@ -110,16 +114,16 @@ fun DetailScreen(
                         "${series.episodeCount} 集",
                         series.categoryName.ifBlank { null }
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         tags.forEach { tag ->
                             Text(
                                 tag,
                                 color = TextMuted,
-                                fontSize = 13.sp,
+                                fontSize = 17.sp,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(Surface)
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    .padding(horizontal = 12.dp, vertical = 5.dp)
                             )
                         }
                     }
@@ -127,32 +131,37 @@ fun DetailScreen(
                     Text(
                         "剧情简介",
                         color = Accent,
-                        fontSize = 15.sp,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
                         series.plot.ifBlank { "暂无剧情简介，可在 TVSrv 网页端编辑或生成 tvshow.nfo。" },
                         color = TextMuted,
-                        fontSize = 15.sp,
-                        lineHeight = 23.sp,
-                        maxLines = 5,
+                        fontSize = 18.sp,
+                        lineHeight = 28.sp,
+                        maxLines = 6,
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(18.dp))
                     if (mainEpisode != null) {
+                        val playFocus = remember { FocusRequester() }
+                        LaunchedEffect(Unit) {
+                            playFocus.requestFocus()
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             PrimaryButton(
                                 text = if (firstResume != null) "▶ 继续观看 ${firstResume.episodeLabel}" else "▶ 立即观看",
                                 onClick = {
                                     onPlay(series, mainEpisode, firstResume?.position ?: 0.0)
-                                }
+                                },
+                                modifier = Modifier.focusRequester(playFocus)
                             )
                             if (firstResume != null) {
                                 Spacer(Modifier.width(16.dp))
                                 Text(
                                     "上次看到 ${formatTime(firstResume.position.toLong())}",
-                                    color = TextMuted, fontSize = 14.sp
+                                    color = TextMuted, fontSize = 16.sp
                                 )
                             }
                         }
@@ -179,7 +188,7 @@ fun DetailScreen(
                 val finished = pct >= 0.98f
                 FocusCard(
                     onClick = { onPlay(series, ep, if (finished) 0.0 else rec?.position ?: 0.0) },
-                    modifier = Modifier.height(62.dp),
+                    modifier = Modifier.height(66.dp),
                     rounded = 8.dp
                 ) {
                     Column(
@@ -190,7 +199,7 @@ fun DetailScreen(
                         Text(
                             ep.label,
                             color = if (finished) OkColor else TextMain,
-                            fontSize = 14.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
