@@ -52,6 +52,7 @@ import kotlinx.coroutines.withContext
 fun HomeScreen(
     account: SavedAccount,
     refreshKey: Int = 0,
+    switchLabel: String = "切换账号",
     onOpenSeries: (Series) -> Unit,
     onSwitchAccount: () -> Unit
 ) {
@@ -88,6 +89,7 @@ fun HomeScreen(
         TopBar(
             username = account.username,
             category = selectedCategory,
+            switchLabel = switchLabel,
             onBack = { selectedCategory = null },
             onSwitchAccount = onSwitchAccount,
             onRefresh = { reloadTick += 1 }
@@ -181,6 +183,7 @@ fun HomeScreen(
 private fun TopBar(
     username: String,
     category: Category?,
+    switchLabel: String,
     onBack: () -> Unit,
     onSwitchAccount: () -> Unit,
     onRefresh: () -> Unit
@@ -221,7 +224,7 @@ private fun TopBar(
             }
             Spacer(Modifier.width(12.dp))
             FocusCard(onClick = onSwitchAccount, modifier = Modifier.width(120.dp).height(44.dp), rounded = 8.dp) {
-                Text("切换账号", color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(switchLabel, color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
         }
     }

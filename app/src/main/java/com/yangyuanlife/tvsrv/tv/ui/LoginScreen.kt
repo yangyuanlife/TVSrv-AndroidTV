@@ -59,14 +59,11 @@ fun LoginScreen(
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val initialSaved = remember {
-        val srv = prefs.lastServer()
-        prefs.accounts().firstOrNull { it.server.equals(srv, true) && it.password.isNotEmpty() }
-    }
-    var server by remember { mutableStateOf(initialSaved?.server ?: prefs.lastServer()) }
-    var username by remember { mutableStateOf(initialSaved?.username ?: "") }
-    var password by remember { mutableStateOf(initialSaved?.password ?: "") }
-    var rememberPassword by remember { mutableStateOf(initialSaved != null) }
+    // 默认不保存密码：每次进入登录页密码框为空、保存密码开关关闭，不自动回填
+    var server by remember { mutableStateOf(prefs.lastServer()) }
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var rememberPassword by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var discovered by remember { mutableStateOf<List<DiscoveredServer>>(emptyList()) }
@@ -238,7 +235,22 @@ fun LoginScreen(
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                Row {
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (list.any { it.password.isNotBlank() }) {
+                        TvActionButton(
+                            text = "清除已保存密码",
+                            onClick = {
+                                prefs.clearAllPasswords()
+                                accounts.clear()
+                                accounts.addAll(prefs.accounts())
+                                accountVersion += 1
+                                rememberPassword = false
+                                password = ""
+                            },
+                            modifier = Modifier.width(200.dp),
+                            textColor = OkColor
+                        )
+                    }
                     TvActionButton(
                         text = "清除已保存账号",
                         onClick = {

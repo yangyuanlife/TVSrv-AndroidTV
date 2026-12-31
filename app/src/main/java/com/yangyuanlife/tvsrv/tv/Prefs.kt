@@ -53,6 +53,10 @@ class Prefs(context: Context) {
             it.server.equals(server, true) && it.username.equals(username, true)
         }?.password.orEmpty()
 
+    fun clearAllPasswords() {
+        writeAccounts(accounts().map { it.copy(password = "") })
+    }
+
     private fun writeAccounts(list: List<SavedAccount>) {
         val arr = JSONArray()
         list.forEach {

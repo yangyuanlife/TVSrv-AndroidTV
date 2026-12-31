@@ -93,11 +93,17 @@ private fun App(prefs: Prefs) {
             )
         } else {
             BackHandler { (ctx as? ComponentActivity)?.finish() }
+            val hasSavedPassword = prefs.savedPassword(current.server, current.username).isNotBlank()
             HomeScreen(
                 account = current,
                 refreshKey = refreshKey,
+                switchLabel = if (hasSavedPassword) "切换账号" else "退出登录",
                 onOpenSeries = { selectedSeries = it },
                 onSwitchAccount = {
+                    // 未保存密码时等同于退出登录：清掉该账号与 token，快速切换列表不再可一键进入
+                    if (!hasSavedPassword) {
+                        prefs.removeAccount(current.server, current.username)
+                    }
                     account = null
                     selectedSeries = null
                 }
