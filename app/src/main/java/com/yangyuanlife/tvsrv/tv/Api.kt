@@ -19,8 +19,12 @@ data class Episode(
     val label: String,
     val fileName: String,
     val url: String,
-    val isRange: Boolean
-)
+    val isRange: Boolean,
+    /** 服务端已生成的 TV 兼容版地址；非空时电视端自动播此地址，Web/PC 仍播原始 url */
+    val tvUrl: String = ""
+) {
+    val playUrl: String get() = tvUrl.ifBlank { url }
+}
 
 data class Series(
     val id: String,
@@ -238,7 +242,8 @@ class TvApi(private val baseUrl: String, private val token: String = "") {
                 label = e.optString("label"),
                 fileName = e.optString("fileName"),
                 url = e.optString("url"),
-                isRange = e.optBoolean("isRange")
+                isRange = e.optBoolean("isRange"),
+                tvUrl = e.optString("tvUrl")
             )
         }
         return Series(

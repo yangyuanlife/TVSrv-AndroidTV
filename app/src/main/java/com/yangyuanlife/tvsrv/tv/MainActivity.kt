@@ -273,7 +273,7 @@ private fun App(prefs: Prefs) {
                     onBack = { selectedSeries = null },
                     onPlay = { s, ep, resumeSec ->
                         val intent = Intent(ctx, PlayerActivity::class.java).apply {
-                            putExtra("url", ep.url)
+                            putExtra("url", ep.playUrl)
                             putExtra("server", current.server)
                             putExtra("username", current.username)
                             putExtra("seriesId", s.id)
@@ -282,8 +282,8 @@ private fun App(prefs: Prefs) {
                             putExtra("episodeLabel", ep.label)
                             putExtra("resumeMs", (resumeSec * 1000).toLong())
                             putStringArrayListExtra("episodeLabels", ArrayList(s.episodes.map { it.label }))
-                            putStringArrayListExtra("episodeUrls", ArrayList(s.episodes.map { it.url }))
-                            putExtra("episodeIndex", s.episodes.indexOfFirst { it.url == ep.url }.coerceAtLeast(0))
+                            putStringArrayListExtra("episodeUrls", ArrayList(s.episodes.map { it.playUrl }))
+                            putExtra("episodeIndex", s.episodes.indexOfFirst { it.label == ep.label && it.fileName == ep.fileName }.coerceAtLeast(0))
                         }
                         ctx.startActivity(intent)
                     }
