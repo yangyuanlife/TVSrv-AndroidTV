@@ -23,7 +23,10 @@ data class Episode(
     /** 服务端已生成的 TV 兼容版地址；非空时电视端自动播此地址，Web/PC 仍播原始 url */
     val tvUrl: String = ""
 ) {
-    val playUrl: String get() = tvUrl.ifBlank { url }
+    // 服务端旧版本可能返回 "tvUrl": null（安卓端 optString 会把它读成 "null" 字符串，
+    // 曾导致 v1.4.4 全部视频播不了）；兜底校验 tvUrl 必须是 http 地址才采用
+    val playUrl: String
+        get() = if (tvUrl.startsWith("http")) tvUrl else url
 }
 
 data class Series(
@@ -243,7 +246,7 @@ class TvApi(private val baseUrl: String, private val token: String = "") {
                 fileName = e.optString("fileName"),
                 url = e.optString("url"),
                 isRange = e.optBoolean("isRange"),
-                tvUrl = e.optString("tvUrl")
+                tvUrl = if (e.isNull("tvUrl")) "" else e.optString("tvUrl")
             )
         }
         return Series(
